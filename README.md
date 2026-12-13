@@ -22,7 +22,32 @@ DormitoRepair — приложение для заявок на ремонт в 
 
 ## Установка и запуск
 
-(Будет добавлено позже)
+Для локального запуска нужны Git и Python 3.11 или новее. Скачайте репозиторий и перейдите в папку проекта.
+
+```bash
+git clone https://github.com/Ubuntu183/app-conf-project-dormito-repair.git
+cd app-conf-project-dormito-repair
+```
+
+### Windows (PowerShell)
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+### macOS и Linux
+
+```bash
+python3 -m venv venv
+./venv/bin/python -m pip install -r requirements.txt
+./venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Оставьте сервер запущенным и откройте в браузере `http://127.0.0.1:8000/health`. Приложение должно вернуть `{"status":"healthy"}`. Документация Swagger UI доступна по адресу `http://127.0.0.1:8000/docs`.
+
+Чтобы остановить сервер, нажмите `Ctrl+C` в терминале с Uvicorn.
 
 ## Предметная область
 
