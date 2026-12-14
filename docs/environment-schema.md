@@ -48,4 +48,4 @@ flowchart LR
 
 5. **Запуск и проверка.**
 
-   Из корня проекта выполнить `docker compose up --build`. Во втором терминале выполнить `curl.exe -i http://localhost:8000/health` (в macOS/Linux — `curl -i`). После доработки на практике №3 ожидается HTTP `200` и `{"status":"healthy","database":"ok"}`. При своём `APP_PORT` используйте его в URL.
+   Из корня проекта выполнить `docker compose up --build`. Во втором терминале выполнить `curl.exe -i http://localhost:8000/health` (в macOS/Linux — `curl -i`). При доступной базе ответ содержит HTTP `200` и `{"status":"healthy","database":"ok"}`. При своём `APP_PORT` используйте его в URL.
