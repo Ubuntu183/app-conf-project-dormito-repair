@@ -72,6 +72,22 @@ uv run --locked uvicorn main:app
 
 Без `DATABASE_URL` запуск завершается сообщением `DATABASE_URL: Field required`. Некорректная строка подключения тоже останавливает запуск, вывод содержит имя параметра и причину. После успешного старта `GET /health` отвечает `200` при доступной базе и `503` при отказе связи.
 
+## Проверки перед коммитом
+
+Установите pre-commit вне окружения приложения и подключите его в каждом клоне.
+
+```bash
+uv tool install pre-commit
+pre-commit install
+pre-commit run --all-files
+```
+
+Для сканера секретов нужен запущенный Docker. Хук Gitleaks 8.28.0 проверяет изменения в индексе и скрывает найденные значения. Для проверки истории из корня репозитория используйте команду ниже. В PowerShell вместо `$(pwd)` укажите `${PWD}`.
+
+```bash
+docker run --rm -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$(pwd):/repo:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --log-opts="--all --diff-merges=first-parent" --redact=100 --no-banner
+```
+
 ## Предметная область
 
 - **Основная сущность** — заявка на ремонт. В заявке указаны автор, место поломки, описание и статус.
