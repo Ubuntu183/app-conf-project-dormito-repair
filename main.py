@@ -15,6 +15,9 @@ app = FastAPI(
     title="DormitoRepair",
     description="API приложения для заявок на ремонт в общежитии.",
     version=APP_VERSION,
+    docs_url="/docs" if settings.app_env == "dev" else None,
+    redoc_url="/redoc" if settings.app_env == "dev" else None,
+    openapi_url="/openapi.json" if settings.app_env == "dev" else None,
 )
 
 TEAM_NAME = "dormito-repair"
