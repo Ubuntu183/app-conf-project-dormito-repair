@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+env
+ENV
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+.idea
+.vscode
