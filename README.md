@@ -12,6 +12,7 @@ DormitoRepair — приложение для заявок на ремонт в 
 
 - Python 3.11
 - FastAPI
+- pydantic-settings
 - PostgreSQL 16
 - uv
 - Docker
@@ -44,7 +45,7 @@ cd app-conf-project-dormito-repair
    cp .env.example .env
    ```
 
-   Откройте `.env` и замените `changeme` своим паролем из латинских букв и цифр. При занятом порту `8000` задайте `APP_PORT=8001` и используйте этот порт в адресах ниже. Задавайте `POSTGRES_PASSWORD` и `APP_PORT` только в `.env` для этого запуска. Одноимённые переменные из текущей оболочки имеют приоритет при подстановке.
+   Откройте `.env` и замените `changeme` своим паролем из латинских букв и цифр. При занятом порту `8000` задайте `APP_PORT=8001` и используйте этот порт в адресах ниже. Compose формирует `DATABASE_URL` для приложения из пароля и внутреннего адреса базы. Одноимённые переменные из текущей оболочки имеют приоритет над `.env`.
 
 2. Соберите и запустите приложение и PostgreSQL одной командой.
 
@@ -54,18 +55,22 @@ cd app-conf-project-dormito-repair
 
 3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. Документация Swagger UI доступна по адресу [http://localhost:8000/docs](http://localhost:8000/docs).
 
-Чтобы остановить стек, нажмите `Ctrl+C` в терминале с Compose или выполните `docker compose down`. Том PostgreSQL сохраняется. Команда `docker compose down -v` удаляет том проекта вместе с данными.
+Для проверки режима `prod` задайте `APP_ENV=prod` в локальном `.env` и повторите `docker compose up -d`. Маршруты `/docs`, `/redoc` и `/openapi.json` вернут HTTP `404`. Для возврата в `dev` восстановите `APP_ENV=dev` и повторите команду. В обоих режимах `/health` проверяет PostgreSQL.
+
+Чтобы остановить стек, нажмите `Ctrl+C` в терминале с Compose или выполните `docker compose down`. Том PostgreSQL сохраняется. Для проверки старта с пустым томом используйте отдельный проект Compose, например `docker compose -p dormito-repair-test up --build -d`. `docker compose -p dormito-repair-test down -v` удаляет данные именно этого тестового проекта.
 
 ## Локальная разработка без Docker
+
+PostgreSQL из Compose доступен только внутри его сети. Для запуска приложения вне Docker нужна отдельная доступная база PostgreSQL. Задайте её строку подключения в `DATABASE_URL` через окружение процесса или локальный `.env`. Значение из окружения процесса имеет приоритет. Необязательные параметры `APP_ENV` и `DB_CONNECT_TIMEOUT` по умолчанию равны `dev` и `3` секундам.
 
 Установите Python 3.11 и uv. Из папки проекта выполните следующие команды.
 
 ```bash
 uv sync --locked
-uv run --locked uvicorn main:app --reload
+uv run --locked uvicorn main:app
 ```
 
-Без `DATABASE_URL` запрос на `http://localhost:8000/health` вернёт HTTP `503` и `{"status":"unhealthy","database":"DATABASE_URL is not set"}`. `GET /` отвечает HTTP `200`. Чтобы проверить соединение с PostgreSQL, задайте перед запуском `DATABASE_URL` со строкой подключения к доступной базе.
+Без `DATABASE_URL` запуск завершается сообщением `DATABASE_URL: Field required`. Некорректная строка подключения тоже останавливает запуск, вывод содержит имя параметра и причину. После успешного старта `GET /health` отвечает `200` при доступной базе и `503` при отказе связи.
 
 ## Предметная область
 
@@ -83,6 +88,6 @@ uv run --locked uvicorn main:app --reload
 | Метод и путь | Ответ | Назначение |
 |---|---|---|
 | `GET /` | `{"message": "Hello World"}` | Проверка, что приложение отвечает |
-| `GET /health` | `200` и `{"status":"healthy","database":"ok"}` при доступной БД, `503` при недоступной БД или отсутствии `DATABASE_URL` | Проверка подключения к PostgreSQL запросом `SELECT 1` |
+| `GET /health` | `200` и `{"status":"healthy","database":"ok"}` при доступной БД, `503` при недоступной БД | Проверка подключения к PostgreSQL запросом `SELECT 1` |
 | `GET /version` | `{"version": "0.2.0", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
-| `GET /docs` | Страница Swagger UI | Документация API, FastAPI генерирует её автоматически |
+| `GET /docs`, `GET /redoc`, `GET /openapi.json` | Документация и схема API в `dev`, HTTP `404` в `prod` | Автоматическая документация FastAPI |
