@@ -1,14 +1,23 @@
 import logging
-import os
+import tomllib
+from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from settings import settings
+
+with Path(__file__).with_name("pyproject.toml").open("rb") as metadata:
+    APP_VERSION = tomllib.load(metadata)["project"]["version"]
+
 app = FastAPI(
     title="DormitoRepair",
     description="API приложения для заявок на ремонт в общежитии.",
-    version="0.2.0",
+    version=APP_VERSION,
+    docs_url="/docs" if settings.app_env == "dev" else None,
+    redoc_url="/redoc" if settings.app_env == "dev" else None,
+    openapi_url="/openapi.json" if settings.app_env == "dev" else None,
 )
 
 TEAM_NAME = "dormito-repair"
@@ -30,15 +39,11 @@ async def root():
 )
 def health_check():
     """Проверяет подключение к PostgreSQL и выполнение SELECT 1."""
-    database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
-        return JSONResponse(
-            status_code=503,
-            content={"status": "unhealthy", "database": "DATABASE_URL is not set"},
-        )
-
     try:
-        with psycopg.connect(database_url, connect_timeout=3) as connection:
+        with psycopg.connect(
+            settings.database_url.get_secret_value(),
+            connect_timeout=settings.db_connect_timeout,
+        ) as connection:
             connection.execute("SELECT 1")
     except psycopg.Error as error:
         logger.warning(
