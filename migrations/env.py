@@ -2,23 +2,20 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import create_engine, pool
-from sqlalchemy.engine import make_url
 
-from settings import settings
+from dormito.database import connect_to_postgres
+from dormito.models import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = make_url(settings.database_url.get_secret_value()).set(
-    drivername="postgresql+psycopg"
-)
-
 
 def run_migrations_offline() -> None:
     """Сгенерировать SQL без подключения к PostgreSQL."""
     context.configure(
-        url=database_url,
+        dialect_name="postgresql",
+        target_metadata=Base.metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -29,12 +26,13 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Обновить схему PostgreSQL до нужной ревизии."""
     engine = create_engine(
-        database_url,
+        "postgresql+psycopg://",
+        creator=connect_to_postgres,
         poolclass=pool.NullPool,
-        connect_args={"connect_timeout": settings.db_connect_timeout},
+        hide_parameters=True,
     )
     with engine.connect() as connection:
-        context.configure(connection=connection)
+        context.configure(connection=connection, target_metadata=Base.metadata)
         with context.begin_transaction():
             context.run_migrations()
 
