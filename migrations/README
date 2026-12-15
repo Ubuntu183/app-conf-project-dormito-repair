@@ -1,0 +1,1 @@
+Миграции DormitoRepair. Запуск из корня репозитория: uv run alembic upgrade head.
