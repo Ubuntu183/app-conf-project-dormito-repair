@@ -35,5 +35,7 @@ except ValidationError as error:
     problems = error.errors(
         include_input=False, include_context=False, include_url=False
     )
-    details = "\n".join(f"{item['loc'][0].upper()}: {item['msg']}" for item in problems)
+    details = "\n".join(
+        f"{str(item['loc'][0]).upper()}: {item['msg']}" for item in problems
+    )
     raise SystemExit(f"Ошибка конфигурации DormitoRepair:\n{details}") from None
