@@ -1,11 +1,26 @@
 services:
   app:
+    image: "${COMPOSE_PROJECT_NAME}-app"
     build: .
     ports:
       - "${APP_PORT:-8000}:8000"
     environment:
       APP_ENV: "${APP_ENV:-dev}"
-      DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/app"
+      <<: &database-environment
+        DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/app"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    image: "${COMPOSE_PROJECT_NAME}-app"
+    pull_policy: never
+    command: ["alembic", "upgrade", "head"]
+    environment: *database-environment
+    healthcheck:
+      disable: true
     depends_on:
       db:
         condition: service_healthy
