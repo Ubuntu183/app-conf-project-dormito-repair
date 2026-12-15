@@ -29,7 +29,13 @@ def api_client(
     database: Session, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
     def get_test_db() -> Iterator[Session]:
-        yield database
+        # У API отдельная сессия на запрос, а внешняя транзакция общая для теста.
+        with Session(
+            bind=database.get_bind(),
+            join_transaction_mode="create_savepoint",
+            expire_on_commit=False,
+        ) as session:
+            yield session
 
     monkeypatch.setitem(app.dependency_overrides, get_db, get_test_db)
     with TestClient(app) as client:
