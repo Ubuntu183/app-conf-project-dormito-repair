@@ -137,6 +137,7 @@ jobs:
           docker tag "app:$GITHUB_SHA" "${COMPOSE_PROJECT_NAME}-app"
           docker compose up --no-build --detach --wait --wait-timeout 90
           curl --fail --silent --show-error http://127.0.0.1:18000/health
+          python3 tests/smoke_mvp.py http://127.0.0.1:18000 "$COMPOSE_PROJECT_NAME"
 
       - name: Upload image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
