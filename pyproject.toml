@@ -12,3 +12,12 @@ dependencies = [
 [[tool.uv.index]]
 url = "https://pypi.org/simple"
 default = true
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.0",
+    "ruff==0.17.1",
+]
+
+[tool.mypy]
+plugins = ["pydantic.mypy"]

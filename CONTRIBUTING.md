@@ -85,7 +85,22 @@ git push
 
 GitHub отклонил две проверки на `main` с кодом `GH013`. При прямом push сервер вернул `Changes must be made through a pull request.`, при force-push — `Cannot force-push to this branch`. После проверок `main` осталась на `11a1230`.
 
-TODO (модуль 3) — после запуска CI включить обязательные status checks в `protect-main` и указать проверки линтера и тестов.
+- Require status checks to pass — включено 2026-12-15. Обязательные проверки `lint` и `secrets` приходят из GitHub Actions, workflow `.github/workflows/ci.yml`. Require branches to be up to date выключено. Проверки `test` и `build` добавятся на практике №6.
+
+## Как запустить линтеры локально
+
+Перед push из корня проекта запустите те же проверки, что джоб `lint`.
+
+```bash
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+```
+
+Замечания формата исправляет `uv run ruff format .`. Фиксируйте форматирование отдельным коммитом `style:`.
+
+Если в корне клона осталось виртуальное окружение `venv/`, запустите `uv run mypy . --exclude "^venv/"`.
 
 ## Как запустить тесты
 
