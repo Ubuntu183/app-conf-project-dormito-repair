@@ -53,6 +53,8 @@ cd app-conf-project-dormito-repair
    docker compose up --build
    ```
 
+   Compose ждёт готовности PostgreSQL, запускает сервис `migrate` и затем поднимает приложение. При повторном запуске Alembic применяет только новые миграции. Журнал миграций доступен через `docker compose logs migrate`.
+
 3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. Документация Swagger UI доступна по адресу [http://localhost:8000/docs](http://localhost:8000/docs).
 
 Для проверки режима `prod` задайте `APP_ENV=prod` в локальном `.env` и повторите `docker compose up -d`. Маршруты `/docs`, `/redoc` и `/openapi.json` вернут HTTP `404`. Для возврата в `dev` восстановите `APP_ENV=dev` и повторите команду. В обоих режимах `/health` проверяет PostgreSQL.
@@ -67,6 +69,7 @@ PostgreSQL из Compose доступен только внутри его сет
 
 ```bash
 uv sync --locked
+uv run --locked alembic upgrade head
 uv run --locked uvicorn main:app
 ```
 
