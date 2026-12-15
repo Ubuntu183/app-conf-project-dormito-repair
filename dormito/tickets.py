@@ -4,10 +4,10 @@ from fastapi import APIRouter, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Select, func, select
 
-from .auth import CurrentUser
+from .auth import AuthenticatedSession, CurrentSession
 from .database import Database
 from .errors import COMMON_RESPONSES
-from .models import Role, Ticket, TicketStatus, User
+from .models import Role, Ticket, TicketStatus
 
 router = APIRouter(
     prefix="/tickets",
@@ -60,15 +60,15 @@ class TicketPage(BaseModel):
     total: int
 
 
-def visible_tickets(user: User) -> Select[Ticket]:
+def visible_tickets(user: AuthenticatedSession) -> Select[Ticket]:
     statement = select(Ticket)
     if user.role == Role.RESIDENT:
-        statement = statement.where(Ticket.author_id == user.id)
+        statement = statement.where(Ticket.author_id == user.user_id)
     return statement
 
 
 def find_ticket(
-    db: Database, user: User, ticket_id: int, *, lock: bool = False
+    db: Database, user: AuthenticatedSession, ticket_id: int, *, lock: bool = False
 ) -> Ticket:
     statement = visible_tickets(user).where(Ticket.id == ticket_id)
     if lock:
@@ -86,11 +86,13 @@ def find_ticket(
     summary="Создать заявку",
     responses={403: {"description": "Создавать заявки может жилец"}},
 )
-def create_ticket(data: TicketDetails, user: CurrentUser, db: Database) -> TicketView:
+def create_ticket(
+    data: TicketDetails, user: CurrentSession, db: Database
+) -> TicketView:
     if user.role != Role.RESIDENT:
         raise HTTPException(403, "Создавать заявки может жилец")
     ticket = Ticket(
-        author_id=user.id,
+        author_id=user.user_id,
         location=data.location,
         description=data.description,
     )
@@ -101,7 +103,7 @@ def create_ticket(data: TicketDetails, user: CurrentUser, db: Database) -> Ticke
 
 @router.get("", summary="Получить список заявок")
 def list_tickets(
-    user: CurrentUser,
+    user: CurrentSession,
     db: Database,
     page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -110,25 +112,27 @@ def list_tickets(
     statement = visible_tickets(user)
     if state is not None:
         statement = statement.where(Ticket.status == state)
-    rows = db.execute(
-        statement.add_columns(func.count().over())
-        .order_by(Ticket.id)
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    ).all()
-    if rows:
-        total = rows[0][1]
-    elif page > 1:
-        # У пустой страницы после первой всё ещё может быть ненулевой общий размер.
-        total = db.scalar(statement.with_only_columns(func.count(Ticket.id))) or 0
-    else:
-        total = 0
-    return TicketPage(
-        items=[TicketView.model_validate(ticket) for ticket, _ in rows],
-        page=page,
-        page_size=page_size,
-        total=total,
-    )
+    # Завершаем чтение до того, как FastAPI отправит ответ в другой поток.
+    with db.begin():
+        rows = db.execute(
+            statement.add_columns(func.count().over())
+            .order_by(Ticket.id)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).all()
+        if rows:
+            total = rows[0][1]
+        elif page > 1:
+            # За пределами списка страница пуста, но общий размер сохраняется.
+            total = db.scalar(statement.with_only_columns(func.count(Ticket.id))) or 0
+        else:
+            total = 0
+        return TicketPage(
+            items=[TicketView.model_validate(ticket) for ticket, _ in rows],
+            page=page,
+            page_size=page_size,
+            total=total,
+        )
 
 
 @router.get(
@@ -136,8 +140,9 @@ def list_tickets(
     summary="Получить заявку по номеру",
     responses={404: {"description": "Заявка не найдена"}},
 )
-def get_ticket(ticket_id: TicketId, user: CurrentUser, db: Database) -> TicketView:
-    return TicketView.model_validate(find_ticket(db, user, ticket_id))
+def get_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> TicketView:
+    with db.begin():
+        return TicketView.model_validate(find_ticket(db, user, ticket_id))
 
 
 @router.put(
@@ -152,7 +157,7 @@ def get_ticket(ticket_id: TicketId, user: CurrentUser, db: Database) -> TicketVi
 def update_ticket(
     ticket_id: TicketId,
     data: TicketDetails | TicketStatusUpdate,
-    user: CurrentUser,
+    user: CurrentSession,
     db: Database,
 ) -> TicketView:
     ticket = find_ticket(db, user, ticket_id, lock=True)
@@ -187,7 +192,7 @@ def update_ticket(
         409: {"description": "Заявка уже принята в работу или закрыта"},
     },
 )
-def delete_ticket(ticket_id: TicketId, user: CurrentUser, db: Database) -> Response:
+def delete_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> Response:
     if user.role != Role.RESIDENT:
         raise HTTPException(403, "Удалять заявки может их автор")
     ticket = find_ticket(db, user, ticket_id, lock=True)
