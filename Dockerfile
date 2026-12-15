@@ -15,7 +15,8 @@ FROM python:${PYTHON_VERSION}-slim
 RUN useradd --system --user-group --no-create-home appuser
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
-COPY main.py settings.py pyproject.toml ./
+COPY main.py settings.py pyproject.toml alembic.ini ./
+COPY migrations ./migrations
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1
