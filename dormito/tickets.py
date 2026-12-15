@@ -110,12 +110,21 @@ def list_tickets(
     statement = visible_tickets(user)
     if state is not None:
         statement = statement.where(Ticket.status == state)
-    total = db.scalar(statement.with_only_columns(func.count(Ticket.id))) or 0
-    tickets = db.scalars(
-        statement.order_by(Ticket.id).offset((page - 1) * page_size).limit(page_size)
-    )
+    rows = db.execute(
+        statement.add_columns(func.count().over())
+        .order_by(Ticket.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    if rows:
+        total = rows[0][1]
+    elif page > 1:
+        # У пустой страницы после первой всё ещё может быть ненулевой общий размер.
+        total = db.scalar(statement.with_only_columns(func.count(Ticket.id))) or 0
+    else:
+        total = 0
     return TicketPage(
-        items=[TicketView.model_validate(ticket) for ticket in tickets],
+        items=[TicketView.model_validate(ticket) for ticket, _ in rows],
         page=page,
         page_size=page_size,
         total=total,

@@ -52,7 +52,7 @@ def require_session(credentials: BearerCredentials, db: Database) -> AccessSessi
 CurrentSession = Annotated[AccessSession, Depends(require_session)]
 
 
-def current_user(access_session: CurrentSession) -> User:
+async def current_user(access_session: CurrentSession) -> User:
     return access_session.user
 
 

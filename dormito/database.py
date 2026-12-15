@@ -20,6 +20,8 @@ engine = create_engine(
     "postgresql+psycopg://",
     creator=connect_to_postgres,
     pool_pre_ping=True,
+    pool_size=16,
+    max_overflow=8,
     hide_parameters=True,
 )
 session_factory = sessionmaker(engine, expire_on_commit=False)
