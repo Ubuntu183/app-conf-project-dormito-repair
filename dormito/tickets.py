@@ -1,0 +1,189 @@
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Path, Query, Response, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Select, func, select
+
+from .auth import CurrentUser
+from .database import Database
+from .errors import COMMON_RESPONSES
+from .models import Role, Ticket, TicketStatus, User
+
+router = APIRouter(
+    prefix="/tickets",
+    tags=["Заявки на ремонт"],
+    responses={
+        **COMMON_RESPONSES,
+        401: {"description": "Требуется действующий токен доступа"},
+    },
+)
+
+TicketId = Annotated[int, Path(ge=1, le=2_147_483_647)]
+NEXT_STATUS = {
+    TicketStatus.OPEN: TicketStatus.IN_PROGRESS,
+    TicketStatus.IN_PROGRESS: TicketStatus.CLOSED,
+}
+
+
+class TicketDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    location: Annotated[
+        str, Field(min_length=1, max_length=200, examples=["Комната 205"])
+    ]
+    description: Annotated[
+        str,
+        Field(min_length=1, max_length=2000, examples=["Не работает розетка"]),
+    ]
+
+
+class TicketStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Annotated[TicketStatus, Field(examples=["in_progress"])]
+
+
+class TicketView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    author_id: int | None
+    location: str | None
+    description: str
+    status: TicketStatus
+
+
+class TicketPage(BaseModel):
+    items: list[TicketView]
+    page: int
+    page_size: int
+    total: int
+
+
+def visible_tickets(user: User) -> Select[Ticket]:
+    statement = select(Ticket)
+    if user.role == Role.RESIDENT:
+        statement = statement.where(Ticket.author_id == user.id)
+    return statement
+
+
+def find_ticket(
+    db: Database, user: User, ticket_id: int, *, lock: bool = False
+) -> Ticket:
+    statement = visible_tickets(user).where(Ticket.id == ticket_id)
+    if lock:
+        # Проверяем текущий статус под блокировкой, чтобы два запроса не перезаписали его.
+        statement = statement.with_for_update()
+    ticket = db.scalar(statement)
+    if ticket is None:
+        raise HTTPException(404, "Заявка не найдена")
+    return ticket
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    summary="Создать заявку",
+    responses={403: {"description": "Создавать заявки может жилец"}},
+)
+def create_ticket(data: TicketDetails, user: CurrentUser, db: Database) -> TicketView:
+    if user.role != Role.RESIDENT:
+        raise HTTPException(403, "Создавать заявки может жилец")
+    ticket = Ticket(
+        author_id=user.id,
+        location=data.location,
+        description=data.description,
+    )
+    db.add(ticket)
+    db.commit()
+    return TicketView.model_validate(ticket)
+
+
+@router.get("", summary="Получить список заявок")
+def list_tickets(
+    user: CurrentUser,
+    db: Database,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    state: Annotated[TicketStatus | None, Query(alias="status")] = None,
+) -> TicketPage:
+    statement = visible_tickets(user)
+    if state is not None:
+        statement = statement.where(Ticket.status == state)
+    total = db.scalar(statement.with_only_columns(func.count(Ticket.id))) or 0
+    tickets = db.scalars(
+        statement.order_by(Ticket.id).offset((page - 1) * page_size).limit(page_size)
+    )
+    return TicketPage(
+        items=[TicketView.model_validate(ticket) for ticket in tickets],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get(
+    "/{ticket_id}",
+    summary="Получить заявку по номеру",
+    responses={404: {"description": "Заявка не найдена"}},
+)
+def get_ticket(ticket_id: TicketId, user: CurrentUser, db: Database) -> TicketView:
+    return TicketView.model_validate(find_ticket(db, user, ticket_id))
+
+
+@router.put(
+    "/{ticket_id}",
+    summary="Исправить заявку или изменить её статус",
+    responses={
+        403: {"description": "Роль не разрешает это изменение"},
+        404: {"description": "Заявка не найдена"},
+        409: {"description": "Текущий статус не позволяет выполнить изменение"},
+    },
+)
+def update_ticket(
+    ticket_id: TicketId,
+    data: TicketDetails | TicketStatusUpdate,
+    user: CurrentUser,
+    db: Database,
+) -> TicketView:
+    ticket = find_ticket(db, user, ticket_id, lock=True)
+    if isinstance(data, TicketStatusUpdate):
+        if user.role != Role.DUTY:
+            raise HTTPException(403, "Менять статус заявки может дежурный")
+        if data.status != ticket.status and data.status != NEXT_STATUS.get(
+            ticket.status
+        ):
+            raise HTTPException(
+                409, "Статус меняется по порядку: открыта, в работе, закрыта"
+            )
+        ticket.status = data.status
+    else:
+        if user.role != Role.RESIDENT:
+            raise HTTPException(403, "Место и описание заявки меняет её автор")
+        if ticket.status != TicketStatus.OPEN:
+            raise HTTPException(409, "Редактировать можно только открытую заявку")
+        ticket.location = data.location
+        ticket.description = data.description
+    db.commit()
+    return TicketView.model_validate(ticket)
+
+
+@router.delete(
+    "/{ticket_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить свою открытую заявку",
+    responses={
+        403: {"description": "Удалять заявки может их автор"},
+        404: {"description": "Заявка не найдена"},
+        409: {"description": "Заявка уже принята в работу или закрыта"},
+    },
+)
+def delete_ticket(ticket_id: TicketId, user: CurrentUser, db: Database) -> Response:
+    if user.role != Role.RESIDENT:
+        raise HTTPException(403, "Удалять заявки может их автор")
+    ticket = find_ticket(db, user, ticket_id, lock=True)
+    if ticket.status != TicketStatus.OPEN:
+        raise HTTPException(409, "Удалить можно только открытую заявку")
+    db.delete(ticket)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
