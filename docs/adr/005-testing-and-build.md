@@ -2,7 +2,7 @@
 
 ## Статус
 
-**Предложено**
+**Принято**
 
 ## Дата
 
@@ -85,8 +85,8 @@ DormitoRepair — API заявок на ремонт в общежитии. Ос
 
 1. **Тестовая база.** В CI `test` работает на Ubuntu с сервисом PostgreSQL 16. Через опубликованный порт раннер обращается к `localhost:5432`. На ноутбуке используем отдельный контейнер на `127.0.0.1:55432`: рабочий Compose не публикует порт БД, а данные разработки хранятся в `pgdata`. Настройки тестов поступают из окружения.
 2. **Миграции.** Сначала `alembic upgrade head`, затем pytest. Alembic создаёт таблицу `tickets` с `id` и обязательным `description` из предметной области проекта. Тесты проверяют готовую схему. Для миграций при запуске стека в ДЗ №2 выделим сервис `migrate`, после его успешного выполнения Compose запустит `app`.
-3. **Покрытие.** Измеряем строки приложения: `main.py`, `settings.py` и будущие модули самого сервиса. Исключаем `tests/`, `migrations/`, `venv/`, `.venv/`. В CI публикуем `term-missing` без порога. К защите сверяем 60% по строке `TOTAL`.
-4. **Порядок и одна сборка.** `test` зависит от `lint`: по исходному замеру линтинг добавляет около 14 с до старта тестов и отсеивает ошибки стиля и типов до запуска базы. `secrets` выполняется параллельно с `lint`. `build` ждёт `lint`, `secrets` и `test`. `publish` получает архив собранного в `build` образа только на push в `main`.
+3. **Покрытие.** Измеряем строки приложения: `main.py`, `settings.py` и будущие модули самого сервиса. Исключаем `tests/`, `migrations/`, `venv/`, `.venv/`. В CI публикуем `term-missing` без порога. В [прогоне PR](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/runs/49606643939) отчёт показал `TOTAL            53      7    87%` и `15 passed` (измерено). Целевые 60% достигнуты.
+4. **Порядок и одна сборка.** `test` зависит от `lint`: по исходному замеру линтинг добавляет около 14 с до старта тестов и отсеивает ошибки стиля и типов до запуска базы. `secrets` выполняется параллельно с `lint`. `build` ждёт `lint`, `secrets` и `test`. `publish` получает архив собранного в `build` образа только на push в `main`. `test` занял 34 с, `build` — 27 с (измерено). На первом зелёном прогоне результат `test` появился через 59 с после создания прогона PR.
 5. **Теги.** В GHCR публикуем `sha-<полный SHA коммита main>` через `type=sha,format=long`. Версия API по ADR 003 остаётся в `pyproject.toml`.
 6. **Как запустить тесты локально.**
 
@@ -152,6 +152,12 @@ DormitoRepair — API заявок на ремонт в общежитии. Ос
 
 ## Последствия
 
+Первый прогон PR прошёл успешно, Publish пропущен по условию события. Журнал PostgreSQL содержал сообщения о роли root: проверка готовности использовала пользователя по умолчанию. После замера в pg_isready явно указаны пользователь и база postgres.
+
+В `uv.lock` закреплена SQLAlchemy 2.1.8. В Alembic URL с явно указанным драйвером передаётся объектом `URL`. Формат `DATABASE_URL` общий для приложения и миграций. Pre-commit на практике использует конфигурацию ADR 003. Вариант базы, порядок джобов и тег совпали с решением воркшопа.
+
+Тесты отказа импорта запускают отдельный процесс Python. Отчёт покрытия pytest измеряет основной процесс, поэтому колонки `Missing` для `settings.py` включают строки обработчика, который проверяют эти тесты.
+
 ### Положительные (+)
 
 - Схема в CI и локальном прогоне создаётся одним и тем же набором миграций.
@@ -196,6 +202,7 @@ DormitoRepair — API заявок на ремонт в общежитии. Ос
 | Дата | Статус | Изменения | Автор |
 | --- | --- | --- | --- |
 | 2026-12-15 | Предложено | Тест-план, разметка джобов, выбор PostgreSQL и путь образа | Артём Сароян, Игорь Дерюгин, Владислав Грязных |
+| 2026-12-15 | Принято | Практика №6: Alembic, тесты, замеры и способ передачи образа | Игорь Дерюгин |
 
 ## Приложение А. Тест-план
 
@@ -203,18 +210,18 @@ DormitoRepair — API заявок на ремонт в общежитии. Ос
 
 | № | Поведение | Где в коде | Тип | Нужна база | Что проверяем | Джоб |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `GET /` | `main.py`, `root` | integration | нет | `200`, тело `{"message": "Hello World"}` | `test` |
-| 2 | `GET /version` | `main.py`, `version` | integration | нет | `200`, `version` из `pyproject.toml`, `team` — `dormito-repair` | `test` |
-| 3 | `GET /health`, база доступна | `main.py`, `health_check` | integration | да | `200`, `status=healthy`, `database=ok` после `SELECT 1` | `test` |
-| 4 | `GET /health`, база недоступна | `main.py`, `health_check` | integration | нет, адрес с закрытым портом | `503`, `status=unhealthy`, `database=unavailable` | `test` |
-| 5 | Отказ старта без `DATABASE_URL` | `settings.py`, `Settings` | unit | нет | Импорт в отдельном процессе завершается с кодом `1` и сообщением `DATABASE_URL: Field required` без `.env` | `test` |
-| 6 | Недопустимый `APP_ENV` | `settings.py`, `Settings` | unit | нет | Код `1`, ошибка указывает `APP_ENV` и допустимые значения `dev`, `prod` | `test` |
-| 7 | Некорректный адрес БД | `settings.py`, `validate_database_url` | unit | нет | Код `1`, ошибка `ожидается строка подключения PostgreSQL`, введённое значение скрыто | `test` |
-| 8 | Таймаут подключения меньше 1 | `settings.py`, `db_connect_timeout` | unit | нет | Код `1`, сообщение для `DB_CONNECT_TIMEOUT` | `test` |
-| 9 | `GET /docs` | `main.py`, `FastAPI(docs_url=...)` | integration | нет | В `dev` — `200` и Swagger UI; в `prod` — `404` | `test` |
-| 10 | `GET /redoc` | `main.py`, `FastAPI(redoc_url=...)` | integration | нет | В `dev` — `200` и ReDoc; в `prod` — `404` | `test` |
-| 11 | `GET /openapi.json` | `main.py`, `FastAPI(openapi_url=...)` | integration | нет | В `dev` — `200`, в схеме есть `/`, `/health`, `/version`; в `prod` — `404` | `test` |
-| 12 | Миграции применились | `migrations/versions/` | integration | да | После `alembic upgrade head` существуют `alembic_version` и `tickets`; запрос читает созданные столбцы | `test` |
+| 1 | `GET /` | `main.py`, `root` | integration | нет | `200`, тело `{"message": "Hello World"}` | `test`: `test_root` |
+| 2 | `GET /version` | `main.py`, `version` | integration | нет | `200`, `version` из `pyproject.toml`, `team` — `dormito-repair` | `test`: `test_version` |
+| 3 | `GET /health`, база доступна | `main.py`, `health_check` | integration | да | `200`, `status=healthy`, `database=ok` после `SELECT 1` | `test`: `test_health_ok` |
+| 4 | `GET /health`, база недоступна | `main.py`, `health_check` | integration | нет, адрес с закрытым портом | `503`, `status=unhealthy`, `database=unavailable` | `test`: `test_health_database_unavailable` |
+| 5 | Отказ старта без `DATABASE_URL` | `settings.py`, `Settings` | unit | нет | Импорт в отдельном процессе завершается с кодом `1` и сообщением `DATABASE_URL: Field required` без `.env` | `test`: `test_import_rejects_invalid_settings[missing-dsn]` |
+| 6 | Недопустимый `APP_ENV` | `settings.py`, `Settings` | unit | нет | Код `1`, ошибка указывает `APP_ENV` и допустимые значения `dev`, `prod` | `test`: `test_import_rejects_invalid_settings[invalid-mode]` |
+| 7 | Некорректный адрес БД | `settings.py`, `validate_database_url` | unit | нет | Код `1`, ошибка `ожидается строка подключения PostgreSQL`, введённое значение скрыто | `test`: `test_import_rejects_invalid_settings[invalid-dsn]` |
+| 8 | Таймаут подключения меньше 1 | `settings.py`, `db_connect_timeout` | unit | нет | Код `1`, сообщение для `DB_CONNECT_TIMEOUT` | `test`: `test_import_rejects_invalid_settings[invalid-timeout]` |
+| 9 | `GET /docs` | `main.py`, `FastAPI(docs_url=...)` | integration | нет | В `dev` — `200` и Swagger UI; в `prod` — `404` | `test`: `test_api_documentation[/docs-dev]`, `test_api_documentation[/docs-prod]` |
+| 10 | `GET /redoc` | `main.py`, `FastAPI(redoc_url=...)` | integration | нет | В `dev` — `200` и ReDoc; в `prod` — `404` | `test`: `test_api_documentation[/redoc-dev]`, `test_api_documentation[/redoc-prod]` |
+| 11 | `GET /openapi.json` | `main.py`, `FastAPI(openapi_url=...)` | integration | нет | В `dev` — `200`, в схеме есть `/`, `/health`, `/version`; в `prod` — `404` | `test`: `test_api_documentation[/openapi.json-dev]`, `test_api_documentation[/openapi.json-prod]` |
+| 12 | Миграции применились | `migrations/versions/` | integration | да | После `alembic upgrade head` `alembic_version.version_num` совпадает с `head` из файлов миграций, запрос читает `tickets.id` и `tickets.description` | `test`: `test_migrations_applied` |
 
 **Останется непокрытым.** Пустой DSN как отдельный вход валидатора, формы валидных DSN вне используемого URI и сбои БД после успешного подключения. Создание и обработка заявок войдут в тест-план вместе с CRUD.
 

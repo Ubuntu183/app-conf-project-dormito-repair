@@ -85,7 +85,7 @@ git push
 
 GitHub отклонил две проверки на `main` с кодом `GH013`. При прямом push сервер вернул `Changes must be made through a pull request.`, при force-push — `Cannot force-push to this branch`. После проверок `main` осталась на `11a1230`.
 
-- Require status checks to pass — включено 2026-12-15. Обязательные проверки `lint` и `secrets` приходят из GitHub Actions, workflow `.github/workflows/ci.yml`. Require branches to be up to date выключено. Проверки `test` и `build` добавятся на практике №6.
+- Require status checks to pass — обязательны `lint`, `secrets`, `test` и `build` из GitHub Actions, workflow `.github/workflows/ci.yml`. Require branches to be up to date выключено.
 
 ## Как запустить линтеры локально
 
@@ -102,9 +102,60 @@ uv run mypy .
 
 Если в корне клона осталось виртуальное окружение `venv/`, запустите `uv run mypy . --exclude "^venv/"`.
 
-## Как запустить тесты
+## Как запустить тесты локально
 
-TODO (модуль 3) — добавить команды автоматических тестов. Для изменений кода пока используем локальный запуск и ручную проверку по описанию PR.
+Полный набор тестов использует отдельную PostgreSQL 16. На ноутбуке запустите одноразовый контейнер `dormito-p6-test-db` на порту `55432`, доступном только с локальной машины. Команды выполняются из корня репозитория.
+
+```bash
+(
+  set -e
+  uv sync --locked
+  docker run -d --name dormito-p6-test-db -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16
+  trap 'docker rm -fv dormito-p6-test-db' EXIT
+  for attempt in {1..30}; do
+    if docker exec dormito-p6-test-db pg_isready -h 127.0.0.1 -U postgres; then break; fi
+    sleep 1
+  done
+  docker exec dormito-p6-test-db pg_isready -h 127.0.0.1 -U postgres
+  export APP_ENV=dev
+  test_password=postgres
+  export DATABASE_URL="postgresql://postgres:${test_password}@127.0.0.1:55432/postgres"
+  uv run alembic upgrade head
+  uv run pytest --cov --cov-report=term-missing
+)
+```
+
+```powershell
+& {
+    uv sync --locked
+    if ($LASTEXITCODE -ne 0) { throw 'uv sync завершился ошибкой' }
+    docker run -d --name dormito-p6-test-db -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16
+    if ($LASTEXITCODE -ne 0) { throw 'Тестовый контейнер не запущен' }
+    $previousUrl = $env:DATABASE_URL
+    $previousMode = $env:APP_ENV
+    try {
+        for ($attempt = 1; $attempt -le 30; $attempt++) {
+            docker exec dormito-p6-test-db pg_isready -h 127.0.0.1 -U postgres
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 1
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL не готова' }
+        $testPassword = 'postgres'
+        $env:APP_ENV = 'dev'
+        $env:DATABASE_URL = "postgresql://postgres:${testPassword}@127.0.0.1:55432/postgres"
+        uv run alembic upgrade head
+        if ($LASTEXITCODE -ne 0) { throw 'Миграции завершились ошибкой' }
+        uv run pytest --cov --cov-report=term-missing
+        if ($LASTEXITCODE -ne 0) { throw 'Тесты завершились ошибкой' }
+    } finally {
+        $env:DATABASE_URL = $previousUrl
+        $env:APP_ENV = $previousMode
+        docker rm -fv dormito-p6-test-db
+    }
+}
+```
+
+Без Docker можно задать `DATABASE_URL` для выделенной тестовой PostgreSQL 16, выставить `APP_ENV=dev` и выполнить те же команды `uv`. Без доступной PostgreSQL можно проверить SQL миграций командой `uv run alembic upgrade head --sql` с `DATABASE_URL=postgresql://127.0.0.1/offline`; полный прогон выполняется в CI.
 
 ## Встречи команды
 
