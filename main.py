@@ -6,9 +6,6 @@ import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from dormito.auth import router as auth_router
-from dormito.errors import install_error_handlers
-from dormito.tickets import router as tickets_router
 from settings import settings
 
 with Path(__file__).with_name("pyproject.toml").open("rb") as metadata:
@@ -22,9 +19,6 @@ app = FastAPI(
     redoc_url="/redoc" if settings.app_env == "dev" else None,
     openapi_url="/openapi.json" if settings.app_env == "dev" else None,
 )
-install_error_handlers(app)
-app.include_router(auth_router)
-app.include_router(tickets_router)
 
 TEAM_NAME = "dormito-repair"
 SERVICE_TAG = "Служебные"

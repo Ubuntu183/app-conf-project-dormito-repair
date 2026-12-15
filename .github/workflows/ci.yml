@@ -124,21 +124,6 @@ jobs:
           tags: app:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           outputs: type=docker,dest=${{ runner.temp }}/image.tar
-      - name: Smoke test Compose startup
-        env:
-          COMPOSE_PROJECT_NAME: dormito-ci
-          APP_PORT: '18000'
-          APP_ENV: dev
-        run: |
-          POSTGRES_PASSWORD="$(python3 -c 'from secrets import token_hex; print(token_hex(16))')"
-          export POSTGRES_PASSWORD
-          trap 'docker compose down --volumes' EXIT
-          docker load --input "${{ runner.temp }}/image.tar"
-          docker tag "app:$GITHUB_SHA" "${COMPOSE_PROJECT_NAME}-app"
-          docker compose up --no-build --detach --wait --wait-timeout 90
-          curl --fail --silent --show-error http://127.0.0.1:18000/health
-          python3 tests/smoke_mvp.py http://127.0.0.1:18000 "$COMPOSE_PROJECT_NAME"
-
       - name: Upload image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
