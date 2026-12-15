@@ -138,3 +138,9 @@ def test_import_rejects_invalid_settings(
     assert expected in result.stderr
     if value is not None and variable == "DATABASE_URL":
         assert value not in result.stderr
+
+
+def test_ticket_statuses(client: TestClient) -> None:
+    response = client.get("/tickets/statuses")
+    assert response.status_code == 200
+    assert response.json() == {}
