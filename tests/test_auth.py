@@ -4,11 +4,13 @@ from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from dormito import create_duty
+from dormito.auth import require_session
 from dormito.database import get_db
 from dormito.models import AccessSession, Role, User
 from dormito.security import token_digest, verify_password
@@ -107,6 +109,15 @@ def test_expired_session_cannot_access_an_endpoint(
     )
     database.commit()
     assert api_client.get("/tickets", headers=resident).status_code == 401
+
+
+def test_authentication_finishes_its_transaction(
+    database: Session, resident: dict[str, str]
+) -> None:
+    token = resident["Authorization"].removeprefix("Bearer ")
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+    require_session(credentials, database)
+    assert not database.in_transaction()
 
 
 def test_logout_revokes_only_the_current_session(

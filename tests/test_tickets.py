@@ -4,7 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from dormito.models import Ticket
+from dormito.auth import AuthenticatedSession
+from dormito.models import Role, Ticket
+from dormito.tickets import get_ticket, list_tickets
 
 REQUEST = {"location": "Комната 205", "description": "Не работает розетка"}
 
@@ -65,6 +67,20 @@ def test_residents_cannot_access_each_others_tickets(
     assert api_client.get("/tickets", headers=other_resident).json()["items"] == [
         other_ticket
     ]
+
+
+def test_ticket_reads_finish_their_transactions(
+    api_client: TestClient, database: Session, resident: dict[str, str]
+) -> None:
+    record = submit(api_client, resident)
+    actor = AuthenticatedSession(
+        token_digest="", user_id=record["author_id"], role=Role.RESIDENT
+    )
+
+    assert list_tickets(actor, database).total == 1
+    assert not database.in_transaction()
+    assert get_ticket(record["id"], actor, database).id == record["id"]
+    assert not database.in_transaction()
 
 
 def test_duty_processes_queue_and_resident_tracks_status(

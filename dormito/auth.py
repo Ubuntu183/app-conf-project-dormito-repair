@@ -1,4 +1,5 @@
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -26,6 +27,13 @@ class SessionToken(BaseModel):
     expires_in: int = SESSION_SECONDS
 
 
+@dataclass(frozen=True)
+class AuthenticatedSession:
+    token_digest: str
+    user_id: int
+    role: Role
+
+
 def unauthorized(detail: str) -> HTTPException:
     return HTTPException(
         status_code=401,
@@ -34,29 +42,31 @@ def unauthorized(detail: str) -> HTTPException:
     )
 
 
-def require_session(credentials: BearerCredentials, db: Database) -> AccessSession:
+def require_session(
+    credentials: BearerCredentials, db: Database
+) -> AuthenticatedSession:
     if credentials is None or len(credentials.credentials) != 43:
         raise unauthorized("Требуется действующий токен доступа")
 
-    access_session = db.scalar(
-        select(AccessSession).where(
-            AccessSession.token_digest == token_digest(credentials.credentials),
+    digest = token_digest(credentials.credentials)
+    statement = (
+        select(AccessSession.user_id, User.role)
+        .join(AccessSession.user)
+        .where(
+            AccessSession.token_digest == digest,
             AccessSession.expires_at > func.now(),
         )
     )
-    if access_session is None:
+    # Освобождаем соединение до передачи запроса обработчику.
+    with db.begin():
+        account = db.execute(statement).one_or_none()
+    if account is None:
         raise unauthorized("Требуется действующий токен доступа")
-    return access_session
+    user_id, role = account
+    return AuthenticatedSession(token_digest=digest, user_id=user_id, role=role)
 
 
-CurrentSession = Annotated[AccessSession, Depends(require_session)]
-
-
-async def current_user(access_session: CurrentSession) -> User:
-    return access_session.user
-
-
-CurrentUser = Annotated[User, Depends(current_user)]
+CurrentSession = Annotated[AuthenticatedSession, Depends(require_session)]
 
 
 @router.post(
@@ -111,6 +121,10 @@ def login(credentials: Credentials, db: Database, response: Response) -> Session
     responses={401: {"description": "Требуется действующий токен доступа"}},
 )
 def logout(access_session: CurrentSession, db: Database) -> Response:
-    db.delete(access_session)
+    db.execute(
+        delete(AccessSession).where(
+            AccessSession.token_digest == access_session.token_digest
+        )
+    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
