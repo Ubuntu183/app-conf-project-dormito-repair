@@ -16,6 +16,7 @@ RUN useradd --system --user-group --no-create-home appuser
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY main.py settings.py pyproject.toml alembic.ini ./
+COPY dormito ./dormito
 COPY migrations ./migrations
 
 ENV PATH="/app/.venv/bin:$PATH" \
