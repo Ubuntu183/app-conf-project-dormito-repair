@@ -1,5 +1,5 @@
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,3 +43,31 @@ def api_client(
 @pytest.fixture
 def password() -> str:
     return secrets.token_urlsafe(24)
+
+
+@pytest.fixture
+def login_headers(
+    api_client: TestClient, password: str
+) -> Callable[[str], dict[str, str]]:
+    def sign_in(email: str) -> dict[str, str]:
+        response = api_client.post(
+            "/auth/login", json={"email": email, "password": password}
+        )
+        assert response.status_code == 200, response.json()
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return sign_in
+
+
+@pytest.fixture
+def resident(
+    api_client: TestClient,
+    password: str,
+    login_headers: Callable[[str], dict[str, str]],
+) -> dict[str, str]:
+    email = "resident@example.com"
+    response = api_client.post(
+        "/auth/register", json={"email": email, "password": password}
+    )
+    assert response.status_code == 201, response.json()
+    return login_headers(email)
