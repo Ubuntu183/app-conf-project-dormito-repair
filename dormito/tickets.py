@@ -19,6 +19,10 @@ router = APIRouter(
 )
 
 TicketId = Annotated[int, Path(ge=1, le=2_147_483_647)]
+NEXT_STATUS = {
+    TicketStatus.OPEN: TicketStatus.IN_PROGRESS,
+    TicketStatus.IN_PROGRESS: TicketStatus.CLOSED,
+}
 
 
 class TicketDetails(BaseModel):
@@ -31,6 +35,12 @@ class TicketDetails(BaseModel):
         str,
         Field(min_length=1, max_length=2000, examples=["Не работает розетка"]),
     ]
+
+
+class TicketStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Annotated[TicketStatus, Field(examples=["in_progress"])]
 
 
 class TicketView(BaseModel):
@@ -138,26 +148,36 @@ def get_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> Ticke
 
 @router.put(
     "/{ticket_id}",
-    summary="Исправить свою открытую заявку",
+    summary="Исправить заявку или изменить её статус",
     responses={
-        403: {"description": "Место и описание заявки меняет её автор"},
+        403: {"description": "Роль не разрешает это изменение"},
         404: {"description": "Заявка не найдена"},
-        409: {"description": "Заявка уже принята в работу или закрыта"},
+        409: {"description": "Текущий статус не позволяет выполнить изменение"},
     },
 )
 def update_ticket(
     ticket_id: TicketId,
-    data: TicketDetails,
+    data: TicketDetails | TicketStatusUpdate,
     user: CurrentSession,
     db: Database,
 ) -> TicketView:
-    if user.role != Role.RESIDENT:
-        raise HTTPException(403, "Место и описание заявки меняет её автор")
     ticket = find_ticket(db, user, ticket_id, lock=True)
-    if ticket.status != TicketStatus.OPEN:
-        raise HTTPException(409, "Редактировать можно только открытую заявку")
-    ticket.location = data.location
-    ticket.description = data.description
+    if isinstance(data, TicketStatusUpdate):
+        if user.role != Role.DUTY:
+            raise HTTPException(403, "Менять статус заявки может дежурный")
+        # Одинаковые запросы дежурного не должны продвигать заявку на два шага.
+        if data.status not in (ticket.status, NEXT_STATUS.get(ticket.status)):
+            raise HTTPException(
+                409, "Статус меняется по порядку: открыта, в работе, закрыта"
+            )
+        ticket.status = data.status
+    else:
+        if user.role != Role.RESIDENT:
+            raise HTTPException(403, "Место и описание заявки меняет её автор")
+        if ticket.status != TicketStatus.OPEN:
+            raise HTTPException(409, "Редактировать можно только открытую заявку")
+        ticket.location = data.location
+        ticket.description = data.description
     db.commit()
     return TicketView.model_validate(ticket)
 
