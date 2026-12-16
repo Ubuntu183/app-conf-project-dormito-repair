@@ -29,6 +29,11 @@ class SessionToken(BaseModel):
     expires_in: int = SESSION_SECONDS
 
 
+class CurrentAccount(BaseModel):
+    id: int
+    role: Role
+
+
 @dataclass(frozen=True)
 class AuthenticatedSession:
     token_digest: str
@@ -119,6 +124,18 @@ def login(
     request.state.user_id = user.id
     response.headers["Cache-Control"] = "no-store"
     return SessionToken(access_token=token)
+
+
+@router.get(
+    "/me",
+    summary="Получить ID и роль текущего пользователя",
+    responses={401: {"description": "Требуется действующий токен доступа"}},
+)
+def current_account(
+    access_session: CurrentSession, response: Response
+) -> CurrentAccount:
+    response.headers["Cache-Control"] = "no-store"
+    return CurrentAccount(id=access_session.user_id, role=access_session.role)
 
 
 @router.post(

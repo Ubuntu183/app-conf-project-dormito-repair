@@ -4,6 +4,7 @@ from pathlib import Path
 import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app_logging import RequestLoggingMiddleware, log
 from dormito.auth import router as auth_router
@@ -26,6 +27,9 @@ app.add_middleware(RequestLoggingMiddleware)
 install_error_handlers(app)
 app.include_router(auth_router)
 app.include_router(tickets_router)
+app.mount(
+    "/ui", StaticFiles(directory=Path(__file__).with_name("web"), html=True), name="ui"
+)
 
 TEAM_NAME = "dormito-repair"
 SERVICE_TAG = "Служебные"

@@ -19,6 +19,7 @@ COPY --from=builder /app/.venv /app/.venv
 COPY main.py settings.py app_logging.py pyproject.toml alembic.ini ./
 COPY dormito ./dormito
 COPY migrations ./migrations
+COPY web ./web
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1

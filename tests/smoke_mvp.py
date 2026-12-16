@@ -198,6 +198,12 @@ def main() -> None:
     args = parser.parse_args()
     base_url = args.base_url.rstrip("/")
 
+    # Проверяем файлы именно из образа, который запущен через Compose.
+    for path in ("/ui/", "/ui/styles.css", "/ui/app.js", "/ui/duty.js"):
+        with urlopen(base_url + path, timeout=10) as response:
+            assert response.status == 200 and response.read(), path
+    print("UI smoke: page, stylesheet and script served from the image")
+
     # Фиксированные адреса и пустая очередь требуют отдельной чистой базы.
     resident = register_resident(base_url, "resident.smoke@example.com")
     other = register_resident(base_url, "other.smoke@example.com")

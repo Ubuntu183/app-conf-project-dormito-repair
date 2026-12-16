@@ -144,12 +144,34 @@ def test_login_stores_session_digest_and_expiry(
         {"Authorization": "Basic invalid"},
     ],
 )
-def test_logout_rejects_missing_or_invalid_token(
+def test_protected_auth_routes_reject_missing_or_invalid_token(
     api_client: TestClient, headers: dict[str, str]
 ) -> None:
-    response = api_client.post("/auth/logout", headers=headers)
-    assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Bearer"
+    responses = (
+        api_client.get("/auth/me", headers=headers),
+        api_client.post("/auth/logout", headers=headers),
+    )
+    for response in responses:
+        assert response.status_code == 401
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_current_account_returns_id_and_role_from_session(
+    api_client: TestClient,
+    database: Session,
+    resident: dict[str, str],
+    duty: dict[str, str],
+) -> None:
+    for email, role, headers in (
+        ("resident@example.com", Role.RESIDENT, resident),
+        ("duty@example.com", Role.DUTY, duty),
+    ):
+        user_id = database.scalar(select(User.id).where(User.email == email))
+        assert user_id is not None
+        response = api_client.get("/auth/me", headers=headers)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json() == {"id": user_id, "role": role.value}
 
 
 def test_expired_session_cannot_access_an_endpoint(
@@ -163,6 +185,7 @@ def test_expired_session_cannot_access_an_endpoint(
     )
     database.commit()
     assert api_client.get("/tickets", headers=resident).status_code == 401
+    assert api_client.get("/auth/me", headers=resident).status_code == 401
     assert api_client.post("/auth/logout", headers=resident).status_code == 401
 
 
@@ -186,6 +209,7 @@ def test_logout_revokes_only_the_current_session(
     assert second_session != resident
     assert api_client.post("/auth/logout", headers=resident).status_code == 204
     assert api_client.get("/tickets", headers=resident).status_code == 401
+    assert api_client.get("/auth/me", headers=resident).status_code == 401
     assert api_client.get("/tickets", headers=second_session).status_code == 200
     assert api_client.post("/auth/logout", headers=resident).status_code == 401
     assert api_client.post("/auth/logout", headers=second_session).status_code == 204

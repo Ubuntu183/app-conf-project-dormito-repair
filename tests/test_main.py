@@ -82,10 +82,34 @@ def test_api_documentation(
     else:
         assert response.status_code == 200
         if path == "/openapi.json":
-            assert {"/", "/health", "/version"} <= response.json()["paths"].keys()
+            paths = response.json()["paths"]
+            assert {"/", "/health", "/version", "/auth/me"} <= paths.keys()
+            assert all(not path.startswith("/ui") for path in paths)
         else:
             name = "Swagger UI" if path == "/docs" else "ReDoc"
             assert name in response.text
+
+
+@pytest.mark.parametrize("mode", ["dev", "prod"])
+def test_browser_interface_serves_assets(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setattr(settings, "app_env", mode)
+    isolated_app = runpy.run_module("main")["app"]
+    with TestClient(isolated_app) as client:
+        response = client.get("/ui", follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers["Location"].endswith("/ui/")
+        for path, media_type in (
+            ("/ui/", "text/html"),
+            ("/ui/styles.css", "text/css"),
+            ("/ui/app.js", "javascript"),
+            ("/ui/duty.js", "javascript"),
+        ):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert media_type in response.headers["Content-Type"]
+            assert response.content
 
 
 @pytest.mark.parametrize(
