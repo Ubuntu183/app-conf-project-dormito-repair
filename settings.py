@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 
 from psycopg import ProgrammingError
@@ -18,6 +19,7 @@ class Settings(BaseSettings):
     database_url: SecretStr
     db_connect_timeout: int = Field(default=3, ge=1)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    app_log_file: Path | None = None
 
     @field_validator("database_url")
     @classmethod

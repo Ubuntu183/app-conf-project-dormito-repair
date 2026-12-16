@@ -12,7 +12,8 @@ RUN uv sync --locked --no-dev --no-install-project
 
 FROM python:${PYTHON_VERSION}-slim
 
-RUN useradd --system --user-group --no-create-home appuser
+RUN useradd --system --user-group --no-create-home appuser \
+    && install -d -m 700 -o appuser -g appuser /app/logs
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY main.py settings.py app_logging.py pyproject.toml alembic.ini ./

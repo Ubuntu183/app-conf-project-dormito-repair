@@ -41,9 +41,12 @@ services:
     environment:
       <<: *app-env
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      APP_LOG_FILE: /app/logs/requests.jsonl
       # В сетях стека находятся только собственные сервисы. Nginx задаёт заголовки заново.
       FORWARDED_ALLOW_IPS: "*"
     networks: [edge, backend]
+    volumes:
+      - app_logs:/app/logs
     logging:
       driver: local
       options:
@@ -91,3 +94,4 @@ networks:
 
 volumes:
   pgdata:
+  app_logs:
