@@ -6,7 +6,7 @@ from sqlalchemy import Select, func, select
 
 from .auth import AuthenticatedSession, CurrentSession
 from .database import Database
-from .errors import COMMON_RESPONSES
+from .errors import COMMON_RESPONSES, error_example
 from .models import Role, Ticket, TicketStatus
 
 router = APIRouter(
@@ -14,7 +14,7 @@ router = APIRouter(
     tags=["Заявки на ремонт"],
     responses={
         **COMMON_RESPONSES,
-        401: {"description": "Требуется действующий токен доступа"},
+        401: error_example("Требуется действующий токен доступа"),
     },
 )
 
@@ -87,7 +87,7 @@ def find_ticket(
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Создать заявку",
-    responses={403: {"description": "Создавать заявки может жилец"}},
+    responses={403: error_example("Создавать заявки может жилец")},
 )
 def create_ticket(
     data: TicketDetails, user: CurrentSession, db: Database
@@ -148,7 +148,7 @@ def list_tickets(
 @router.get(
     "/{ticket_id}",
     summary="Получить заявку по номеру",
-    responses={404: {"description": "Заявка не найдена"}},
+    responses={404: error_example("Заявка не найдена")},
 )
 def get_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> TicketView:
     with db.begin():
@@ -159,9 +159,9 @@ def get_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> Ticke
     "/{ticket_id}",
     summary="Исправить заявку или изменить её статус",
     responses={
-        403: {"description": "Роль не разрешает это изменение"},
-        404: {"description": "Заявка не найдена"},
-        409: {"description": "Текущий статус не позволяет выполнить изменение"},
+        403: error_example("Менять статус заявки может дежурный"),
+        404: error_example("Заявка не найдена"),
+        409: error_example("Редактировать можно только открытую заявку"),
     },
 )
 def update_ticket(
@@ -196,9 +196,9 @@ def update_ticket(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Удалить свою открытую заявку",
     responses={
-        403: {"description": "Удалять заявки может их автор"},
-        404: {"description": "Заявка не найдена"},
-        409: {"description": "Заявка уже принята в работу или закрыта"},
+        403: error_example("Удалять заявки может их автор"),
+        404: error_example("Заявка не найдена"),
+        409: error_example("Заявка уже принята в работу или закрыта"),
     },
 )
 def delete_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> Response:

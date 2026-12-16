@@ -5,12 +5,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
 from .accounts import Account, Credentials, add_account
 from .database import Database
-from .errors import COMMON_RESPONSES
+from .errors import COMMON_RESPONSES, error_example
 from .models import AccessSession, Role, User
 from .security import token_digest, verify_password
 
@@ -24,14 +24,14 @@ BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(beare
 
 
 class SessionToken(BaseModel):
-    access_token: str
+    access_token: str = Field(examples=["<токен из ответа сервера>"])
     token_type: Literal["bearer"] = "bearer"
     expires_in: int = SESSION_SECONDS
 
 
 class CurrentAccount(BaseModel):
-    id: int
-    role: Role
+    id: int = Field(examples=[7])
+    role: Role = Field(examples=["resident"])
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,7 @@ CurrentSession = Annotated[AuthenticatedSession, Depends(require_session)]
     "/register",
     status_code=status.HTTP_201_CREATED,
     summary="Зарегистрировать жильца",
-    responses={409: {"description": "Пользователь с таким email уже зарегистрирован"}},
+    responses={409: error_example("Пользователь с таким email уже зарегистрирован")},
 )
 def register(credentials: Credentials, db: Database, request: Request) -> Account:
     user = add_account(db, credentials, Role.RESIDENT)
@@ -95,7 +95,7 @@ def register(credentials: Credentials, db: Database, request: Request) -> Accoun
 @router.post(
     "/login",
     summary="Войти по email и паролю",
-    responses={401: {"description": "Неверный email или пароль"}},
+    responses={401: error_example("Неверный email или пароль")},
 )
 def login(
     credentials: Credentials, db: Database, request: Request, response: Response
@@ -129,7 +129,7 @@ def login(
 @router.get(
     "/me",
     summary="Получить ID и роль текущего пользователя",
-    responses={401: {"description": "Требуется действующий токен доступа"}},
+    responses={401: error_example("Требуется действующий токен доступа")},
 )
 def current_account(
     access_session: CurrentSession, response: Response
@@ -142,7 +142,7 @@ def current_account(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Завершить текущий сеанс",
-    responses={401: {"description": "Требуется действующий токен доступа"}},
+    responses={401: error_example("Требуется действующий токен доступа")},
 )
 def logout(access_session: CurrentSession, db: Database) -> Response:
     db.execute(

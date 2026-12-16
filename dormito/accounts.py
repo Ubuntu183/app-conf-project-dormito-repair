@@ -19,7 +19,9 @@ class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: Annotated[EmailStr, Field(max_length=254, examples=["resident@example.com"])]
-    password: Annotated[SecretStr, Field(min_length=12, max_length=128)]
+    password: Annotated[
+        SecretStr, Field(min_length=12, max_length=128, examples=["ExamplePass123"])
+    ]
 
     @field_validator("email")
     @classmethod

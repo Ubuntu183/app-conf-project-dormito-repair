@@ -82,7 +82,7 @@ docker compose up --build -d
 
 Серверный стек в `deploy/compose.yaml` запускает готовый образ GHCR после публикации из `main`. Подготовьте `deploy/.env` и доверенный TLS-сертификат по [инструкции развёртывания](deploy/README.md) и выполните `sh deploy.sh sha-<полный SHA main>` из папки `deploy`. Там же приведены команды проверки, обновления и отката. [ADR 006](docs/adr/006-production-environment.md)
 
-В публичное окно проверяйте `https://dormitorepair.duckdns.org:12001/health`. В `prod` маршруты документации закрыты. Файл `openapi.json` доступен в разделе **Artifacts** нужного [прогона CI](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/workflows/ci.yml) как `openapi` в течение 14 дней. Для старых версий используйте локальный Swagger UI или скачайте `/openapi.json` у запуска в `dev`.
+В публичное окно проверяйте [публичный `/health`](https://dormitorepair.duckdns.org:12001/health). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. Где получить схему версии, описано в разделе [API](#api).
 
 ## Архитектурные решения (ADR)
 
@@ -215,6 +215,17 @@ ticket=$(printf '%s' "$details" | curl -fsS "$base_url/tickets" \
 printf '%s\n' "$ticket"
 # Номер берём из ответа, поскольку последовательность в базе может начинаться не с единицы.
 ticket_id=$(printf '%s' "$ticket" | python -c 'import json, sys; print(json.load(sys.stdin.buffer)["id"])')
+```
+
+В Windows PowerShell подставьте токен жильца вместо `<токен>` и при необходимости исправьте порт.
+
+```powershell
+$headers = @{ Authorization = 'Bearer <токен>' }
+$details = @{ location = 'Комната 205'; description = 'Не работает розетка' }
+$body = [Text.Encoding]::UTF8.GetBytes(($details | ConvertTo-Json -Compress))
+$ticket = Invoke-RestMethod -Method Post -Uri 'http://localhost:8000/tickets' `
+  -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
+$ticket.id
 ```
 
 Пример ответа с кодом `201`. Поле `id` содержит номер заявки, а `author_id` совпадает с номером жильца из ответа при регистрации.
@@ -363,18 +374,24 @@ unset password token duty_token
 
 ## API
 
+При локальном запуске с `APP_ENV=dev` доступны [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) и [схема OpenAPI](http://localhost:8000/openapi.json). В `prod` эти три маршрута возвращают `404` по [ADR 006](docs/adr/006-production-environment.md#решение).
+
+Чтобы получить схему опубликованной версии, откройте [CI](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/workflows/ci.yml), выберите успешный прогон ветки `main` с нужным SHA и скачайте **Artifacts → openapi**. В архиве находится `openapi.json`. Срок хранения артефакта — 14 дней. После истечения срока запустите нужную версию локально в `dev` и откройте `/openapi.json`.
+
+Для пробы используйте [пример создания заявки](#создание-заявки-на-ремонт). Примеры ответов с ошибками приведены [выше](#примеры-ошибок) и в схеме OpenAPI.
+
 | Метод и путь | Ответ | Назначение |
 |---|---|---|
 | `GET /` | `{"message": "Hello World"}` | Проверка, что приложение отвечает |
 | `GET /health` | `200` и `{"status":"healthy","database":"ok"}` при доступной БД, `503` при недоступной БД | Проверка подключения к PostgreSQL запросом `SELECT 1` |
 | `GET /version` | `{"version": "0.3.1", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
 | `GET /docs`, `GET /redoc`, `GET /openapi.json` | Документация и схема API в `dev`, HTTP `404` в `prod` | Автоматическая документация FastAPI |
-| `POST /auth/register` | `201`, номер пользователя, email и роль | Зарегистрировать жильца |
-| `POST /auth/login` | `200`, `access_token`, `token_type` и `expires_in: 3600` | Войти по email и паролю |
-| `GET /auth/me` | `200`, `id` и `role` | Определить пользователя и роль по текущему сеансу |
-| `POST /auth/logout` | `204`, пустой ответ | Завершить текущий сеанс |
-| `POST /tickets` | `201`, номер заявки, автор, место, описание и статус `open` | Создать заявку на ремонт от жильца |
-| `GET /tickets` | `200`, поля `items`, `page`, `page_size`, `total` | Получить страницу доступных заявок |
-| `GET /tickets/{ticket_id}` | `200`, заявка с текущим статусом | Открыть карточку заявки |
-| `PUT /tickets/{ticket_id}` | `200`, обновлённая заявка | Жилец исправляет место и описание открытой заявки, дежурный меняет статус |
-| `DELETE /tickets/{ticket_id}` | `204`, пустой ответ | Удалить свою открытую заявку |
+| `POST /auth/register` | `201` с номером пользователя, email и ролью. Ошибки `400`, `409` | Зарегистрировать жильца |
+| `POST /auth/login` | `200` с `access_token`, `token_type` и `expires_in: 3600`. Ошибки `400`, `401` | Войти по email и паролю |
+| `GET /auth/me` | `200` с `id` и `role`. Ошибка `401` | Определить пользователя и роль по текущему сеансу |
+| `POST /auth/logout` | `204` без тела. Ошибка `401` | Завершить текущий сеанс |
+| `POST /tickets` | `201` с номером заявки, автором, местом, описанием и статусом `open`. Ошибки `400`, `401`, `403` | Создать заявку на ремонт от жильца |
+| `GET /tickets` | `200` с полями `items`, `page`, `page_size`, `total`. Ошибки `400`, `401` | Получить страницу доступных заявок |
+| `GET /tickets/{ticket_id}` | `200` с заявкой и её статусом. Ошибки `400`, `401`, `404` | Открыть карточку заявки |
+| `PUT /tickets/{ticket_id}` | `200` с обновлённой заявкой. Ошибки `400`, `401`, `403`, `404`, `409` | Жилец исправляет место и описание открытой заявки, дежурный меняет статус |
+| `DELETE /tickets/{ticket_id}` | `204` без тела. Ошибки `400`, `401`, `403`, `404`, `409` | Удалить свою открытую заявку |

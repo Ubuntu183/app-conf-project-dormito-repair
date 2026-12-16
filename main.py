@@ -17,7 +17,12 @@ with Path(__file__).with_name("pyproject.toml").open("rb") as metadata:
 
 app = FastAPI(
     title="DormitoRepair",
-    description="API приложения для заявок на ремонт в общежитии.",
+    description=(
+        "Жильцы подают заявки на ремонт и следят за их статусом. "
+        "Дежурные работают с очередью и меняют статус заявок. "
+        "Документация доступна по /docs при APP_ENV=dev. "
+        "Для опубликованной версии схема доступна в артефакте openapi прогона CI."
+    ),
     version=APP_VERSION,
     docs_url="/docs" if settings.app_env == "dev" else None,
     redoc_url="/redoc" if settings.app_env == "dev" else None,
