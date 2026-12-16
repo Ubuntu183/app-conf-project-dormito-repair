@@ -18,8 +18,9 @@ DormitoRepair — приложение для заявок на ремонт в 
 - uv
 - Docker
 - GitHub Actions
+- Nginx и structlog на стенде
 
-## Версия 0.3.0
+## Версия 0.3.1
 
 Жилец создаёт заявки, отслеживает ремонт и может исправить или удалить свою открытую заявку. Дежурный ведёт общую очередь, принимает заявки в работу и закрывает их. При запуске Compose автоматически создаёт таблицы для учётных записей, сеансов и заявок.
 
@@ -56,15 +57,21 @@ cd app-conf-project-dormito-repair
 
    Compose ждёт готовности PostgreSQL, запускает сервис `migrate` и затем поднимает приложение. При следующем запуске Alembic применяет только новые миграции. Журнал миграций доступен через `docker compose logs migrate`.
 
-3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. В режиме `dev` откройте [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) или [схему OpenAPI](http://localhost:8000/openapi.json). Маршрут [GET /version](http://localhost:8000/version) должен вернуть `{"version":"0.3.0","team":"dormito-repair"}`.
+3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. В режиме `dev` откройте [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) или [схему OpenAPI](http://localhost:8000/openapi.json). Маршрут [GET /version](http://localhost:8000/version) должен вернуть `{"version":"0.3.1","team":"dormito-repair"}`.
 
 Для проверки режима `prod` задайте `APP_ENV=prod` в локальном `.env` и повторите `docker compose up -d`. Маршруты `/docs`, `/redoc` и `/openapi.json` вернут HTTP `404`. Для возврата в `dev` восстановите `APP_ENV=dev` и повторите команду. В обоих режимах `/health` проверяет PostgreSQL.
 
 Чтобы остановить стек, нажмите `Ctrl+C` в терминале с Compose или выполните `docker compose down`. Том PostgreSQL сохраняется. Для проверки старта с пустым томом используйте отдельный проект Compose, например `docker compose -p dormito-repair-test up --build -d`. `docker compose -p dormito-repair-test down -v` удаляет данные именно этого тестового проекта.
 
+## Развёртывание на сервере
+
+Серверный стек в `deploy/compose.yaml` запускает готовый образ GHCR после публикации из `main`. Подготовьте `deploy/.env` и доверенный TLS-сертификат по [инструкции развёртывания](deploy/README.md) и выполните `sh deploy.sh sha-<полный SHA main>` из папки `deploy`. Там же приведены команды проверки, обновления и отката. [ADR 006](docs/adr/006-production-environment.md)
+
+В публичное окно проверяйте `https://dormitorepair.duckdns.org:12001/health`. В `prod` маршруты документации закрыты. Файл `openapi.json` доступен в разделе **Artifacts** нужного [прогона CI](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/workflows/ci.yml) как `openapi` в течение 14 дней. Для старых версий используйте локальный Swagger UI или скачайте `/openapi.json` у запуска в `dev`.
+
 ## Локальная разработка без Docker
 
-PostgreSQL из Compose доступен только внутри его сети. Для запуска приложения вне Docker нужна отдельная доступная база PostgreSQL. Задайте её строку подключения в `DATABASE_URL` через окружение процесса или локальный `.env`. Значение из окружения процесса имеет приоритет. Необязательные параметры `APP_ENV` и `DB_CONNECT_TIMEOUT` по умолчанию равны `dev` и `3` секундам.
+PostgreSQL из Compose доступен только внутри его сети. Для запуска приложения вне Docker нужна отдельная доступная база PostgreSQL. Задайте её строку подключения в `DATABASE_URL` через окружение процесса или локальный `.env`. Значение из окружения процесса имеет приоритет. Необязательные параметры `APP_ENV`, `DB_CONNECT_TIMEOUT` и `LOG_LEVEL` по умолчанию равны `dev`, `3` секундам и `INFO`.
 
 Установите Python 3.11 и uv. Из папки проекта выполните следующие команды.
 
@@ -332,7 +339,7 @@ unset password token duty_token
 |---|---|---|
 | `GET /` | `{"message": "Hello World"}` | Проверка, что приложение отвечает |
 | `GET /health` | `200` и `{"status":"healthy","database":"ok"}` при доступной БД, `503` при недоступной БД | Проверка подключения к PostgreSQL запросом `SELECT 1` |
-| `GET /version` | `{"version": "0.3.0", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
+| `GET /version` | `{"version": "0.3.1", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
 | `GET /docs`, `GET /redoc`, `GET /openapi.json` | Документация и схема API в `dev`, HTTP `404` в `prod` | Автоматическая документация FastAPI |
 | `POST /auth/register` | `201`, номер пользователя, email и роль | Зарегистрировать жильца |
 | `POST /auth/login` | `200`, `access_token`, `token_type` и `expires_in: 3600` | Войти по email и паролю |

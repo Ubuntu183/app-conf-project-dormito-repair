@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     app_env: Literal["dev", "prod"] = "dev"
     database_url: SecretStr
     db_connect_timeout: int = Field(default=3, ge=1)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @field_validator("database_url")
     @classmethod

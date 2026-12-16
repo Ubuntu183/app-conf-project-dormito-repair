@@ -18,7 +18,9 @@ router = APIRouter(
     },
 )
 
-TicketId = Annotated[int, Path(ge=1, le=2_147_483_647)]
+TicketId = Annotated[
+    int, Path(ge=1, le=2_147_483_647, description="Номер заявки", examples=[42])
+]
 NEXT_STATUS = {
     TicketStatus.OPEN: TicketStatus.IN_PROGRESS,
     TicketStatus.IN_PROGRESS: TicketStatus.CLOSED,
@@ -46,12 +48,12 @@ class TicketStatusUpdate(BaseModel):
 class TicketView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: Annotated[int, Field(examples=[42])]
     # У заявок из первой ревизии базы не было автора и места.
-    author_id: int | None
-    location: str | None
-    description: str
-    status: TicketStatus
+    author_id: Annotated[int | None, Field(examples=[7])]
+    location: Annotated[str | None, Field(examples=["Комната 205"])]
+    description: Annotated[str, Field(examples=["Не работает розетка"])]
+    status: Annotated[TicketStatus, Field(examples=["open"])]
 
 
 class TicketPage(BaseModel):
@@ -106,9 +108,16 @@ def create_ticket(
 def list_tickets(
     user: CurrentSession,
     db: Database,
-    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
-    state: Annotated[TicketStatus | None, Query(alias="status")] = None,
+    page: Annotated[
+        int, Query(ge=1, le=1_000_000, description="Номер страницы", examples=[1])
+    ] = 1,
+    page_size: Annotated[
+        int, Query(ge=1, le=100, description="Размер страницы", examples=[20])
+    ] = 20,
+    state: Annotated[
+        TicketStatus | None,
+        Query(alias="status", description="Фильтр по статусу", examples=["open"]),
+    ] = None,
 ) -> TicketPage:
     statement = visible_tickets(user)
     if state is not None:

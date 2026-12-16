@@ -1,0 +1,93 @@
+name: dormitorepair
+
+x-app-image: &app-image "ghcr.io/ubuntu183/app-conf-project-dormito-repair:${APP_TAG:?Укажите тег опубликованного образа}"
+x-app-env: &app-env
+  APP_ENV: "${APP_ENV:-prod}"
+  DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?Задайте пароль PostgreSQL}@db:5432/app"
+
+services:
+  db:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Задайте пароль PostgreSQL}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  migrate:
+    image: *app-image
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment: *app-env
+    networks: [backend]
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: *app-image
+    restart: unless-stopped
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      <<: *app-env
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      # В сетях стека находятся только собственные сервисы. Nginx задаёт заголовки заново.
+      FORWARDED_ALLOW_IPS: "*"
+    networks: [edge, backend]
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "5"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  proxy:
+    image: nginx:1.30.6-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: "${DOMAIN:?Укажите имя сервера без порта}"
+      PUBLIC_PORT: "${PUBLIC_PORT:-12001}"
+      NGINX_ENVSUBST_FILTER: '^(DOMAIN|PUBLIC_PORT)$$'
+    ports:
+      - "${PROXY_BIND:?Укажите адрес и порт прокси на ВМ}:443"
+    volumes:
+      - type: bind
+        source: ./nginx.conf.template
+        target: /etc/nginx/templates/default.conf.template
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: Z
+      - type: bind
+        source: ./tls
+        target: /etc/nginx/dormitorepair-tls
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: Z
+    networks: [edge]
+    depends_on:
+      app:
+        condition: service_healthy
+
+networks:
+  edge:
+  backend:
+    internal: true
+
+volumes:
+  pgdata:

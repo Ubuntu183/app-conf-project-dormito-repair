@@ -4,6 +4,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import Request
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
@@ -170,8 +171,10 @@ def test_authentication_finishes_its_transaction(
 ) -> None:
     token = resident["Authorization"].removeprefix("Bearer ")
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
-    require_session(credentials, database)
+    request = Request({"type": "http"})
+    access_session = require_session(credentials, database, request)
     assert not database.in_transaction()
+    assert request.state.user_id == access_session.user_id
 
 
 def test_logout_revokes_only_the_current_session(

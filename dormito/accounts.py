@@ -33,9 +33,9 @@ class Credentials(BaseModel):
 class Account(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    email: str
-    role: Role
+    id: Annotated[int, Field(examples=[7])]
+    email: Annotated[str, Field(examples=["resident@example.com"])]
+    role: Annotated[Role, Field(examples=["resident"])]
 
 
 def add_account(db: Session, credentials: Credentials, role: Role) -> User | None:
