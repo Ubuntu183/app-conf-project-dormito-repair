@@ -28,6 +28,9 @@ wheels/
 .env
 .env.*
 !.env.example
+/deploy/tls/
+/deploy/.deploy.lock
+/deploy/.env.deploy.*
 
 # IDE
 .vscode/
