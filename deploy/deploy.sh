@@ -100,13 +100,16 @@ for network_name in edge backend; do
     fi
 done
 
-volumes=$(docker_local volume ls -q --filter 'name=^dormitorepair_pgdata$')
-if [ -n "$volumes" ]; then
-    labels=$(docker_local volume inspect --format '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.volume"}}' dormitorepair_pgdata)
-    [ "$labels" = dormitorepair/pgdata ] || fail 'Том с этим именем принадлежит другому проекту.'
-    members=$(docker_local ps -aq --no-trunc --filter volume=dormitorepair_pgdata)
-    for container_id in $members; do check_container "$container_id"; done
-fi
+for volume_name in pgdata app_logs; do
+    volume="dormitorepair_$volume_name"
+    volumes=$(docker_local volume ls -q --filter "name=^${volume}$")
+    if [ -n "$volumes" ]; then
+        labels=$(docker_local volume inspect --format '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.volume"}}' "$volume")
+        [ "$labels" = "dormitorepair/$volume_name" ] || fail 'Том с этим именем принадлежит другому проекту.'
+        members=$(docker_local ps -aq --no-trunc --filter "volume=$volume")
+        for container_id in $members; do check_container "$container_id"; done
+    fi
+done
 
 dormito_compose config --quiet
 image="$registry_repo:$target_tag"

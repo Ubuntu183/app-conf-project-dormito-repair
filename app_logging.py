@@ -1,6 +1,7 @@
 import logging
 import re
 import sys
+from logging.handlers import RotatingFileHandler
 from time import perf_counter
 from uuid import uuid4
 
@@ -18,6 +19,16 @@ app_logger = logging.getLogger("dormitorepair")
 app_logger.setLevel(settings.log_level)
 app_logger.propagate = False
 app_logger.addHandler(logging.StreamHandler(sys.stdout))
+if settings.app_log_file is not None:
+    # На сервере один процесс Uvicorn пишет JSON в том с ограничением объёма.
+    app_logger.addHandler(
+        RotatingFileHandler(
+            settings.app_log_file,
+            maxBytes=10 * 1024 * 1024,
+            backupCount=4,
+            encoding="utf-8",
+        )
+    )
 log = structlog.wrap_logger(
     app_logger,
     wrapper_class=structlog.stdlib.BoundLogger,

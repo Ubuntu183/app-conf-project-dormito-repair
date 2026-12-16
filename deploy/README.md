@@ -68,6 +68,12 @@ dormito_compose logs --no-log-prefix --tail=100 app
 dormito_compose logs --no-log-prefix --tail=100 app | grep -F '"request_id": "p7-check-1"'
 ```
 
-Журнал Docker `local` ротируется до пяти файлов по 10 МБ на контейнер. Docker перезапускает `app`, `db` и `proxy` после завершения процесса. При `unhealthy` проверяйте `/health` и логи.
+Журнал Docker `local` ротируется до пяти файлов по 10 МБ на контейнер. Приложение также пишет JSON в именованный том `dormitorepair_app_logs`. Там сохраняется текущий `/app/logs/requests.jsonl` и до четырёх архивов по 10 МиБ. Старые записи хранятся до вытеснения ротацией и доступны после пересоздания приложения.
+
+```bash
+dormito_compose exec -T app sh -c 'grep -F "\"request_id\": \"p7-check-1\"" /app/logs/requests.jsonl*'
+```
+
+Docker перезапускает `app`, `db` и `proxy` после завершения процесса. При `unhealthy` проверяйте `/health` и логи.
 
 Перед обновлением сверьте совместимость предыдущего образа со схемой БД. Для восстановления используйте `sh deploy.sh sha-<совместимый предыдущий SHA>`. Успешный деплой записывает предыдущий тег в `APP_PREVIOUS_TAG`, а текущий в `APP_TAG`. При ошибке миграции сначала просмотрите `dormito_compose logs migrate`. Откат образа выполняется без понижения ревизии Alembic.
