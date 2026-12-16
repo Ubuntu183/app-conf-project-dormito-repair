@@ -26,7 +26,7 @@ DormitoRepair — приложение для заявок на ремонт в 
 
 ## Запуск через Docker Compose
 
-Нужны запущенный Docker с Compose v2 или новее (`docker compose version`) и свободный порт `8000`. Скачайте репозиторий и перейдите в папку проекта.
+Нужны Git, запущенный Docker с Compose v2 или новее (`docker compose version`) и свободный порт для приложения. По умолчанию используется `8000`.
 
 ```bash
 git clone https://github.com/Ubuntu183/app-conf-project-dormito-repair.git
@@ -47,7 +47,7 @@ cd app-conf-project-dormito-repair
    cp .env.example .env
    ```
 
-   Откройте `.env` и замените `changeme` своим паролем из латинских букв и цифр. При занятом порту `8000` задайте `APP_PORT=8001` и используйте этот порт в адресах ниже. Compose формирует `DATABASE_URL` для приложения из пароля и внутреннего адреса базы. Одноимённые переменные из текущей оболочки имеют приоритет над `.env`.
+   Откройте `.env` и замените `changeme` своим паролем из латинских букв и цифр. Оставьте `APP_ENV=dev`. При занятом порту `8000` задайте `APP_PORT=8001` или выберите другой свободный порт. Используйте его во всех локальных адресах ниже. Compose формирует `DATABASE_URL` из пароля и внутреннего адреса базы. Одноимённые переменные текущей оболочки имеют приоритет над `.env`.
 
 2. Соберите и запустите приложение и PostgreSQL одной командой.
 
@@ -55,9 +55,11 @@ cd app-conf-project-dormito-repair
    docker compose up --build
    ```
 
-   Compose ждёт готовности PostgreSQL, запускает сервис `migrate` и затем поднимает приложение. При следующем запуске Alembic применяет только новые миграции. Журнал миграций доступен через `docker compose logs migrate`.
+   При первом запуске Docker скачивает базовые образы и собирает приложение. Compose ждёт готовности PostgreSQL и завершения `migrate` с кодом `0`. Затем Uvicorn выводит `Application startup complete.`. Оставьте этот терминал открытым.
 
-3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. В режиме `dev` откройте [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) или [схему OpenAPI](http://localhost:8000/openapi.json). Маршрут [GET /version](http://localhost:8000/version) должен вернуть `{"version":"0.3.1","team":"dormito-repair"}`.
+3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале выполните `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. По адресу [http://localhost:8000/ui/](http://localhost:8000/ui/) доступна страница входа. [GET /version](http://localhost:8000/version) возвращает `{"version":"0.3.1","team":"dormito-repair"}`.
+
+Если `/health` вернул `503`, проверьте `docker compose ps -a` и `docker compose logs db migrate app`. Дождитесь готовности базы и повторите запрос. Если миграция завершилась с ошибкой, проверьте пароль в `.env`. Пароль существующего тома PostgreSQL должен совпадать с паролем при его создании.
 
 Для проверки режима `prod` задайте `APP_ENV=prod` в локальном `.env` и повторите `docker compose up -d`. Маршруты `/docs`, `/redoc` и `/openapi.json` вернут HTTP `404`. Для возврата в `dev` восстановите `APP_ENV=dev` и повторите команду. В обоих режимах `/health` проверяет PostgreSQL.
 
@@ -81,6 +83,17 @@ docker compose up --build -d
 Серверный стек в `deploy/compose.yaml` запускает готовый образ GHCR после публикации из `main`. Подготовьте `deploy/.env` и доверенный TLS-сертификат по [инструкции развёртывания](deploy/README.md) и выполните `sh deploy.sh sha-<полный SHA main>` из папки `deploy`. Там же приведены команды проверки, обновления и отката. [ADR 006](docs/adr/006-production-environment.md)
 
 В публичное окно проверяйте `https://dormitorepair.duckdns.org:12001/health`. В `prod` маршруты документации закрыты. Файл `openapi.json` доступен в разделе **Artifacts** нужного [прогона CI](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/workflows/ci.yml) как `openapi` в течение 14 дней. Для старых версий используйте локальный Swagger UI или скачайте `/openapi.json` у запуска в `dev`.
+
+## Архитектурные решения (ADR)
+
+| ADR | Решение | Статус |
+| --- | --- | --- |
+| [001](docs/adr/001-branching-strategy.md) | Trunk-Based Development и Squash в `main` | Принято |
+| [002](docs/adr/002-dependency-manager.md) | Управление зависимостями через uv | Принято |
+| [003](docs/adr/003-configuration.md) | Настройки из окружения и проверка при запуске | Принято |
+| [004](docs/adr/004-ci-pipeline.md) | Обязательные проверки в GitHub Actions | Принято |
+| [005](docs/adr/005-testing-and-build.md) | Тесты с PostgreSQL и проверка собранного образа | Принято |
+| [006](docs/adr/006-production-environment.md) | Развёртывание готового образа по SSH и проверка через Nginx | Принято |
 
 ## Локальная разработка без Docker
 
