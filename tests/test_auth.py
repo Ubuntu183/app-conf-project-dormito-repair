@@ -151,7 +151,7 @@ def test_logout_rejects_missing_or_invalid_token(
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-def test_expired_session_cannot_log_out(
+def test_expired_session_cannot_access_an_endpoint(
     api_client: TestClient, database: Session, resident: dict[str, str]
 ) -> None:
     token = resident["Authorization"].removeprefix("Bearer ")
@@ -161,6 +161,7 @@ def test_expired_session_cannot_log_out(
         .values(expires_at=datetime.now(UTC) - timedelta(minutes=5))
     )
     database.commit()
+    assert api_client.get("/tickets", headers=resident).status_code == 401
     assert api_client.post("/auth/logout", headers=resident).status_code == 401
 
 
@@ -181,6 +182,8 @@ def test_logout_revokes_only_the_current_session(
     second_session = login_headers("resident@example.com")
     assert second_session != resident
     assert api_client.post("/auth/logout", headers=resident).status_code == 204
+    assert api_client.get("/tickets", headers=resident).status_code == 401
+    assert api_client.get("/tickets", headers=second_session).status_code == 200
     assert api_client.post("/auth/logout", headers=resident).status_code == 401
     assert api_client.post("/auth/logout", headers=second_session).status_code == 204
 

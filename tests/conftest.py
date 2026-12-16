@@ -76,6 +76,20 @@ def resident(
 
 
 @pytest.fixture
+def other_resident(
+    api_client: TestClient,
+    password: str,
+    login_headers: Callable[[str], dict[str, str]],
+) -> dict[str, str]:
+    email = "other.resident@example.com"
+    response = api_client.post(
+        "/auth/register", json={"email": email, "password": password}
+    )
+    assert response.status_code == 201, response.json()
+    return login_headers(email)
+
+
+@pytest.fixture
 def duty(
     database: Session, password: str, login_headers: Callable[[str], dict[str, str]]
 ) -> dict[str, str]:
