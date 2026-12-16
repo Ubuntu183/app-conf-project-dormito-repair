@@ -1,11 +1,23 @@
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from dormito.models import Ticket, TicketStatus, User
+from dormito.auth import AuthenticatedSession
+from dormito.models import Role, Ticket, TicketStatus, User
+from dormito.tickets import get_ticket, list_tickets
 
 DETAILS = {"location": "Комната 205", "description": "Не работает розетка"}
+
+
+def submit(
+    client: TestClient, headers: dict[str, str], **changes: str
+) -> dict[str, Any]:
+    response = client.post("/tickets", json={**DETAILS, **changes}, headers=headers)
+    assert response.status_code == 201, response.json()
+    return response.json()
 
 
 def ticket_count(database: Session) -> int:
@@ -104,3 +116,139 @@ def test_duty_cannot_submit_ticket(
     response = api_client.post("/tickets", headers=duty, json=DETAILS)
     assert response.status_code == 403
     assert ticket_count(database) == before
+
+
+@pytest.mark.parametrize("path", ["/tickets", "/tickets/1"])
+def test_reading_tickets_requires_authentication(
+    api_client: TestClient, path: str
+) -> None:
+    response = api_client.get(path)
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_ticket_visibility_depends_on_role(
+    api_client: TestClient,
+    resident: dict[str, str],
+    other_resident: dict[str, str],
+    duty: dict[str, str],
+) -> None:
+    first = submit(api_client, resident)
+    second = submit(api_client, other_resident, location="Кухня")
+    path = f"/tickets/{first['id']}"
+
+    assert api_client.get(path, headers=resident).json() == first
+    assert api_client.get(path, headers=duty).json() == first
+    hidden = api_client.get(path, headers=other_resident)
+    assert hidden.status_code == 404
+    assert hidden.json() == {"detail": "Заявка не найдена"}
+    own = api_client.get("/tickets", headers=other_resident).json()
+    assert own["items"] == [second]
+    assert own["total"] == 1
+    assert api_client.get("/tickets", headers=duty).json()["items"] == [first, second]
+
+
+def test_ticket_reads_finish_their_transactions(
+    api_client: TestClient, database: Session, resident: dict[str, str]
+) -> None:
+    record = submit(api_client, resident)
+    actor = AuthenticatedSession(
+        token_digest="", user_id=record["author_id"], role=Role.RESIDENT
+    )
+
+    assert list_tickets(actor, database).total == 1
+    assert not database.in_transaction()
+    assert get_ticket(record["id"], actor, database).id == record["id"]
+    assert not database.in_transaction()
+
+
+def test_ticket_list_uses_stable_pagination_and_total(
+    api_client: TestClient, resident: dict[str, str], other_resident: dict[str, str]
+) -> None:
+    first = submit(api_client, resident)
+    second = submit(api_client, resident)
+    submit(api_client, other_resident)
+
+    default_page = api_client.get("/tickets", headers=resident).json()
+    assert default_page == {
+        "items": [first, second],
+        "page": 1,
+        "page_size": 20,
+        "total": 2,
+    }
+    second_page = api_client.get(
+        "/tickets", headers=resident, params={"page": 2, "page_size": 1}
+    ).json()
+    assert second_page == {"items": [second], "page": 2, "page_size": 1, "total": 2}
+    empty_page = api_client.get("/tickets", headers=resident, params={"page": 3}).json()
+    assert empty_page["items"] == []
+    assert empty_page["total"] == 2
+
+
+def test_status_filter_applies_to_items_and_total(
+    api_client: TestClient, database: Session, resident: dict[str, str]
+) -> None:
+    ticket = submit(api_client, resident)
+    database.add(
+        Ticket(
+            author_id=ticket["author_id"],
+            location="Кухня",
+            description="Протекает кран",
+            status=TicketStatus.IN_PROGRESS,
+        )
+    )
+    database.commit()
+
+    path = "/tickets?status=open&page_size=100"
+    page = api_client.get(path, headers=resident).json()
+    assert page == {"items": [ticket], "page": 1, "page_size": 100, "total": 1}
+    empty = api_client.get(f"{path}&page=2", headers=resident).json()
+    assert empty["items"] == []
+    assert empty["total"] == 1
+    closed = api_client.get("/tickets?status=closed", headers=resident).json()
+    assert closed["items"] == []
+    assert closed["total"] == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/tickets?page=0",
+        "/tickets?page=1000001",
+        "/tickets?page_size=0",
+        "/tickets?page_size=101",
+        "/tickets?status=unknown",
+        "/tickets/0",
+        "/tickets/2147483648",
+    ],
+)
+def test_invalid_ticket_query_returns_bad_request(
+    api_client: TestClient, resident: dict[str, str], path: str
+) -> None:
+    response = api_client.get(path, headers=resident)
+    assert response.status_code == 400
+    assert response.json()["errors"]
+
+
+def test_old_ticket_without_author_is_visible_to_duty(
+    api_client: TestClient,
+    database: Session,
+    resident: dict[str, str],
+    duty: dict[str, str],
+) -> None:
+    ticket = Ticket(description="Заявка из первой версии базы")
+    database.add(ticket)
+    database.commit()
+    path = f"/tickets/{ticket.id}"
+    assert api_client.get(path, headers=resident).status_code == 404
+    response = api_client.get(path, headers=duty)
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": ticket.id,
+        "author_id": None,
+        "location": None,
+        "description": ticket.description,
+        "status": "open",
+    }
+    assert api_client.get("/tickets", headers=duty).json()["items"] == [response.json()]
+    assert api_client.get("/tickets", headers=resident).json()["total"] == 0
