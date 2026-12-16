@@ -76,7 +76,7 @@ jobs:
       - name: gitleaks (files)
         run: >-
           docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo
-          zricethezav/gitleaks:v8.28.0
+          ghcr.io/gitleaks/gitleaks:v8.28.0
           dir . --redact --no-banner --no-color -v
 
   test:
@@ -85,7 +85,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_PASSWORD: postgres  # Одноразовая база раннера. pragma: allowlist secret
         ports:
@@ -126,6 +126,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
+        with:
+          # Используем кеш Docker Hub для самого BuildKit и базового образа Python.
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - name: Build image
         uses: docker/build-push-action@v7
         with:
@@ -148,8 +154,10 @@ jobs:
           docker load --input "${{ runner.temp }}/image.tar"
           # Приложение и мигратор берут один образ по имени проекта Compose.
           docker tag "app:$GITHUB_SHA" "${COMPOSE_PROJECT_NAME}-app"
+          docker pull public.ecr.aws/docker/library/postgres:16
+          docker tag public.ecr.aws/docker/library/postgres:16 postgres:16
           # Ждём завершения миграций и готовности API без пересборки образа.
-          docker compose up --no-build --detach --wait --wait-timeout 90
+          docker compose up --no-build --pull never --detach --wait --wait-timeout 90
           curl --fail --silent --show-error http://127.0.0.1:18000/health
           python3 tests/smoke_mvp.py http://127.0.0.1:18000 "$COMPOSE_PROJECT_NAME"
 
