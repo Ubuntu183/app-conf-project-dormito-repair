@@ -5,7 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from dormito.accounts import Credentials, add_account
 from dormito.database import engine, get_db
+from dormito.models import Role
 from main import app
 
 
@@ -70,4 +72,15 @@ def resident(
         "/auth/register", json={"email": email, "password": password}
     )
     assert response.status_code == 201, response.json()
+    return login_headers(email)
+
+
+@pytest.fixture
+def duty(
+    database: Session, password: str, login_headers: Callable[[str], dict[str, str]]
+) -> dict[str, str]:
+    email = "duty@example.com"
+    credentials = Credentials.model_validate({"email": email, "password": password})
+    assert add_account(database, credentials, Role.DUTY) is not None
+    database.commit()
     return login_headers(email)
