@@ -89,16 +89,6 @@ def test_invalid_ticket_is_not_saved(
     assert ticket_count(database) == before
 
 
-def test_ticket_requires_authentication(
-    api_client: TestClient, database: Session
-) -> None:
-    before = ticket_count(database)
-    response = api_client.post("/tickets", json=DETAILS)
-    assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Bearer"
-    assert ticket_count(database) == before
-
-
 def test_logged_out_resident_cannot_submit_ticket(
     api_client: TestClient, database: Session, resident: dict[str, str]
 ) -> None:
@@ -118,13 +108,28 @@ def test_duty_cannot_submit_ticket(
     assert ticket_count(database) == before
 
 
-@pytest.mark.parametrize("path", ["/tickets", "/tickets/1"])
-def test_reading_tickets_requires_authentication(
-    api_client: TestClient, path: str
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", "/tickets", None),
+        ("POST", "/tickets", DETAILS),
+        ("GET", "/tickets/1", None),
+        ("PUT", "/tickets/1", DETAILS),
+        ("DELETE", "/tickets/1", None),
+    ],
+)
+def test_ticket_endpoints_require_authentication(
+    api_client: TestClient,
+    database: Session,
+    method: str,
+    path: str,
+    body: dict[str, str] | None,
 ) -> None:
-    response = api_client.get(path)
+    before = ticket_count(database)
+    response = api_client.request(method, path, json=body)
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert ticket_count(database) == before
 
 
 def test_ticket_visibility_depends_on_role(
@@ -142,6 +147,8 @@ def test_ticket_visibility_depends_on_role(
     hidden = api_client.get(path, headers=other_resident)
     assert hidden.status_code == 404
     assert hidden.json() == {"detail": "Заявка не найдена"}
+    assert api_client.put(path, json=DETAILS, headers=other_resident).status_code == 404
+    assert api_client.delete(path, headers=other_resident).status_code == 404
     own = api_client.get("/tickets", headers=other_resident).json()
     assert own["items"] == [second]
     assert own["total"] == 1
@@ -252,3 +259,74 @@ def test_old_ticket_without_author_is_visible_to_duty(
     }
     assert api_client.get("/tickets", headers=duty).json()["items"] == [response.json()]
     assert api_client.get("/tickets", headers=resident).json()["total"] == 0
+
+
+def test_resident_creates_reads_edits_and_removes_own_ticket(
+    api_client: TestClient, resident: dict[str, str]
+) -> None:
+    ticket = submit(api_client, resident, location=" Комната 205 ")
+    assert ticket["location"] == "Комната 205"
+    assert ticket["status"] == "open"
+    assert isinstance(ticket["author_id"], int)
+    path = f"/tickets/{ticket['id']}"
+    assert api_client.get(path, headers=resident).json() == ticket
+
+    updated = {"location": "Комната 206", "description": "Сломан светильник"}
+    response = api_client.put(path, json=updated, headers=resident)
+    assert response.status_code == 200
+    assert response.json() == {**ticket, **updated}
+    assert api_client.get(path, headers=resident).json() == response.json()
+    deleted = api_client.delete(path, headers=resident)
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert api_client.get(path, headers=resident).status_code == 404
+    assert api_client.delete(path, headers=resident).status_code == 404
+    assert api_client.put(path, headers=resident, json=updated).status_code == 404
+
+
+def test_duty_cannot_edit_or_delete_ticket(
+    api_client: TestClient, resident: dict[str, str], duty: dict[str, str]
+) -> None:
+    ticket = submit(api_client, resident)
+    path = f"/tickets/{ticket['id']}"
+    assert api_client.put(path, headers=duty, json=DETAILS).status_code == 403
+    assert api_client.delete(path, headers=duty).status_code == 403
+    assert api_client.get(path, headers=resident).json() == ticket
+
+
+@pytest.mark.parametrize("status", [TicketStatus.IN_PROGRESS, TicketStatus.CLOSED])
+def test_resident_cannot_change_ticket_after_work_starts(
+    api_client: TestClient,
+    database: Session,
+    resident: dict[str, str],
+    status: TicketStatus,
+) -> None:
+    ticket = submit(api_client, resident)
+    record = database.get(Ticket, ticket["id"])
+    assert record is not None
+    record.status = status
+    database.commit()
+
+    path = f"/tickets/{record.id}"
+    update = {**DETAILS, "description": "Не работает свет"}
+    assert api_client.put(path, headers=resident, json=update).status_code == 409
+    assert api_client.delete(path, headers=resident).status_code == 409
+    assert api_client.get(path, headers=resident).json() == {**ticket, "status": status}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"location": "Кухня"},
+        {**DETAILS, "description": "  "},
+        {**DETAILS, "author_id": 77},
+        {**DETAILS, "status": "closed"},
+    ],
+)
+def test_invalid_edit_leaves_ticket_unchanged(
+    api_client: TestClient, resident: dict[str, str], changes: dict[str, str | int]
+) -> None:
+    ticket = submit(api_client, resident)
+    path = f"/tickets/{ticket['id']}"
+    assert api_client.put(path, headers=resident, json=changes).status_code == 400
+    assert api_client.get(path, headers=resident).json() == ticket
