@@ -151,6 +151,10 @@ def check_workflow(base_url: str, resident: str, other: str, duty: str) -> str:
     assert status == 403
 
     # Дежурный меняет статус, а результат сверяем также в сеансе автора.
+    status, _ = call_api(
+        base_url, "PUT", ticket_path, body={"status": "closed"}, token=duty
+    )
+    assert status == 409
     for state in ("in_progress", "closed"):
         status, changed = call_api(
             base_url, "PUT", ticket_path, body={"status": state}, token=duty
@@ -168,6 +172,17 @@ def check_workflow(base_url: str, resident: str, other: str, duty: str) -> str:
     assert status == 201
     status, queue = call_api(base_url, "GET", "/tickets?status=open", token=duty)
     assert status == 200 and queue["items"] == [disposable]
+    status, closed = call_api(base_url, "GET", "/tickets?status=closed", token=duty)
+    assert status == 200 and closed["items"] == [changed]
+    status, second_page = call_api(
+        base_url, "GET", "/tickets?page=2&page_size=1", token=duty
+    )
+    assert status == 200 and second_page == {
+        "items": [disposable],
+        "page": 2,
+        "page_size": 1,
+        "total": 2,
+    }
     disposable_path = f"/tickets/{disposable['id']}"
     status, _ = call_api(base_url, "DELETE", disposable_path, token=other)
     assert status == 204
