@@ -19,7 +19,7 @@ DormitoRepair — приложение для заявок на ремонт в 
 - Docker
 - GitHub Actions
 
-## Статус
+## Версия 0.3.0
 
 Жилец создаёт заявки, отслеживает ремонт и может исправить или удалить свою открытую заявку. Дежурный ведёт общую очередь, принимает заявки в работу и закрывает их. При запуске Compose автоматически создаёт таблицы для учётных записей, сеансов и заявок.
 
@@ -54,9 +54,9 @@ cd app-conf-project-dormito-repair
    docker compose up --build
    ```
 
-   Compose ждёт готовности PostgreSQL, запускает сервис `migrate` и затем поднимает приложение. При повторном запуске Alembic применяет только новые миграции. Журнал миграций доступен через `docker compose logs migrate`.
+   Compose ждёт готовности PostgreSQL, запускает сервис `migrate` и затем поднимает приложение. При следующем запуске Alembic применяет только новые миграции. Журнал миграций доступен через `docker compose logs migrate`.
 
-3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. Документация Swagger UI доступна по адресу [http://localhost:8000/docs](http://localhost:8000/docs).
+3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. В режиме `dev` откройте [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) или [схему OpenAPI](http://localhost:8000/openapi.json). Маршрут [GET /version](http://localhost:8000/version) должен вернуть `{"version":"0.3.0","team":"dormito-repair"}`.
 
 Для проверки режима `prod` задайте `APP_ENV=prod` в локальном `.env` и повторите `docker compose up -d`. Маршруты `/docs`, `/redoc` и `/openapi.json` вернут HTTP `404`. Для возврата в `dev` восстановите `APP_ENV=dev` и повторите команду. В обоих режимах `/health` проверяет PostgreSQL.
 
@@ -137,11 +137,12 @@ docker run --rm -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_
 
 Отправьте JSON с полями `email` и `password` в `POST /auth/register`. Пароль должен содержать от 12 до 128 символов. Сервер назначает роль `resident` и хранит только хеш Argon2id. Передать роль в запросе нельзя.
 
-Пример в Bash для локального стека на порту 8000. Команда создаёт случайный пароль для тестовой учётной записи.
+Выполняйте примеры по порядку в одной сессии Bash. Нужны curl, Python 3.11+ с командой `python` и отдельный локальный стек с пустой базой. При другом порте измените `base_url`. Команда создаёт случайный пароль для тестовой учётной записи.
 
 ```bash
+base_url=http://127.0.0.1:8000
 password=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')
-curl -i http://127.0.0.1:8000/auth/register \
+curl -i "$base_url/auth/register" \
   -H 'Content-Type: application/json' \
   -d "{\"email\":\"Resident@example.com\",\"password\":\"$password\"}"
 ```
@@ -161,7 +162,7 @@ curl -i http://127.0.0.1:8000/auth/register \
 В той же оболочке Bash после регистрации сохраните токен в переменную. В Swagger UI для защищённых запросов нажмите **Authorize** и укажите значение `access_token`.
 
 ```bash
-token=$(curl -fsS http://127.0.0.1:8000/auth/login \
+token=$(curl -fsS "$base_url/auth/login" \
   -H 'Content-Type: application/json' \
   -d "{\"email\":\"resident@example.com\",\"password\":\"$password\"}" \
   | python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
@@ -172,10 +173,13 @@ token=$(curl -fsS http://127.0.0.1:8000/auth/login \
 После входа жильца отправьте в `POST /tickets` место поломки (`location`, до 200 символов) и описание (`description`, до 2000 символов). Оба поля обязательны. Сервер удаляет пробелы по краям, определяет автора по токену и создаёт заявку со статусом `open`.
 
 ```bash
-curl -i http://127.0.0.1:8000/tickets \
-  -H "Authorization: Bearer $token" \
-  -H 'Content-Type: application/json' \
-  -d '{"location":" Комната 205 ","description":"Не работает розетка"}'
+# Через stdin кириллица передаётся в UTF-8 в том числе в Git Bash для Windows.
+details='{"location":" Комната 205 ","description":"Не работает розетка"}'
+ticket=$(printf '%s' "$details" | curl -fsS "$base_url/tickets" \
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @-)
+printf '%s\n' "$ticket"
+# Номер берём из ответа, поскольку последовательность в базе может начинаться не с единицы.
+ticket_id=$(printf '%s' "$ticket" | python -c 'import json, sys; print(json.load(sys.stdin.buffer)["id"])')
 ```
 
 Пример ответа с кодом `201`. Поле `id` содержит номер заявки, а `author_id` совпадает с номером жильца из ответа при регистрации.
@@ -188,14 +192,26 @@ curl -i http://127.0.0.1:8000/tickets \
 
 ## Список и карточка заявки
 
-Для просмотра используйте токен из примера входа. В переменную `ticket_id` запишите номер из ответа на создание заявки.
+Для просмотра используйте токен жильца и номер заявки из предыдущего шага.
 
 ```bash
-ticket_id=1
-curl -i 'http://127.0.0.1:8000/tickets?status=open&page=1&page_size=20' \
+curl -i "$base_url/tickets?status=open&page=1&page_size=20" \
   -H "Authorization: Bearer $token"
-curl -i "http://127.0.0.1:8000/tickets/$ticket_id" \
+curl -i "$base_url/tickets/$ticket_id" \
   -H "Authorization: Bearer $token"
+```
+
+Оба запроса возвращают `200`. На чистой базе список содержит одну запись. Запрос по номеру возвращает саму карточку из `items`.
+
+```json
+{
+  "items": [
+    {"id": 1, "author_id": 1, "location": "Комната 205", "description": "Не работает розетка", "status": "open"}
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1
+}
 ```
 
 Жилец видит только свои заявки. Чужая и несуществующая карточки дают одинаковый ответ `404`. Дежурный видит все заявки, включая старые записи с `null` в полях `author_id` и `location`. Для обеих операций без действующего токена сервер возвращает `401`.
@@ -215,31 +231,23 @@ curl -i "http://127.0.0.1:8000/tickets/$ticket_id" \
 Автор может исправить свою заявку в статусе `open`. В `PUT` передайте оба поля, даже если изменилось только одно. Ограничения длины те же, что при создании. При успехе сервер возвращает `200` и обновлённую карточку.
 
 ```bash
-curl -i -X PUT "http://127.0.0.1:8000/tickets/$ticket_id" \
-  -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-  -d '{"location":"Комната 206","description":"Сломан светильник"}'
+details='{"location":"Комната 206","description":"Сломан светильник"}'
+printf '%s' "$details" | curl -i -X PUT "$base_url/tickets/$ticket_id" \
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @-
 ```
 
-Чтобы удалить ошибочно созданную открытую заявку, выполните команду ниже. Сервер вернёт `204` без тела. После удаления чтение карточки даст `404`.
+Для проверки удаления создайте вторую открытую заявку. Первая понадобится дежурному. При удалении сервер вернёт `204` без тела, а при чтении удалённой карточки — `404`.
 
 ```bash
-curl -i -X DELETE "http://127.0.0.1:8000/tickets/$ticket_id" \
-  -H "Authorization: Bearer $token"
+duplicate='{"location":"Комната 206","description":"Дубликат заявки"}'
+duplicate_id=$(printf '%s' "$duplicate" | curl -fsS "$base_url/tickets" \
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @- \
+  | python -c 'import json, sys; print(json.load(sys.stdin.buffer)["id"])')
+curl -i -X DELETE "$base_url/tickets/$duplicate_id" -H "Authorization: Bearer $token"
+curl -i "$base_url/tickets/$duplicate_id" -H "Authorization: Bearer $token"
 ```
 
 Без токена обе операции дают `401`. Дежурный при попытке изменить место или описание либо удалить заявку получит `403`, другой жилец — `404`. Если заявку уже приняли в работу или закрыли, автор получит `409`.
-
-## Выход
-
-Чтобы завершить текущий сеанс, передайте токен в заголовке `Authorization`.
-
-```bash
-curl -i -X POST http://127.0.0.1:8000/auth/logout \
-  -H "Authorization: Bearer $token"
-unset token
-```
-
-При выходе сервер возвращает `204` без тела. Остальные сеансы пользователя остаются действующими. Неверные данные входа, отсутствующий, отозванный или просроченный токен дают `401`.
 
 ## Учётная запись дежурного
 
@@ -253,20 +261,70 @@ docker compose exec app python -m dormito.create_duty duty@example.com
 
 ## Смена статуса дежурным
 
-Войдите как дежурный и сохраните его токен в `duty_token`. Для проверки возьмите номер открытой заявки из очереди. Если удалили заявку в предыдущем примере, сначала создайте другую от жильца.
+Введите пароль созданного дежурного. В переменной `duty_token` сохранится его токен. Проверьте, что исправленная заявка есть в очереди открытых заявок.
+
+```bash
+read -rsp 'Пароль дежурного: ' duty_password
+printf '\n'
+# Кодируем пароль как JSON, чтобы кавычки и обратные слеши не изменили запрос.
+duty_token=$(printf '%s' "$duty_password" \
+  | python -X utf8 -c 'import json, sys; print(json.dumps({"email": "duty@example.com", "password": sys.stdin.read()}))' \
+  | curl -fsS "$base_url/auth/login" -H 'Content-Type: application/json' --data-binary @- \
+  | python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+unset duty_password
+curl -i "$base_url/tickets?status=open" -H "Authorization: Bearer $duty_token"
+```
 
 В `PUT /tickets/{ticket_id}` дежурный передаёт только поле `status`. Первый запрос принимает заявку в работу, второй закрывает её.
 
 ```bash
-curl -i -X PUT "http://127.0.0.1:8000/tickets/$ticket_id" \
+curl -i -X PUT "$base_url/tickets/$ticket_id" \
   -H "Authorization: Bearer $duty_token" -H 'Content-Type: application/json' \
   -d '{"status":"in_progress"}'
-curl -i -X PUT "http://127.0.0.1:8000/tickets/$ticket_id" \
+curl -i -X PUT "$base_url/tickets/$ticket_id" \
   -H "Authorization: Bearer $duty_token" -H 'Content-Type: application/json' \
   -d '{"status":"closed"}'
 ```
 
+Оба запроса возвращают `200`. После второго в карточке указан статус `closed`.
+
+```json
+{"id": 1, "author_id": 1, "location": "Комната 206", "description": "Сломан светильник", "status": "closed"}
+```
+
 Допустимый порядок — `open` → `in_progress` → `closed`. При передаче текущего статуса сервер возвращает `200` и ту же карточку. Пропуск этапа или переход назад даёт `409`. Неизвестный статус и сочетание статуса с полями жильца дают `400`. Жилец при попытке сменить статус своей заявки получит `403`.
+
+## Выход
+
+Завершите оба сеанса. Каждый запрос отзывает только токен из его заголовка `Authorization`.
+
+```bash
+curl -i -X POST "$base_url/auth/logout" \
+  -H "Authorization: Bearer $token"
+curl -i -X POST "$base_url/auth/logout" \
+  -H "Authorization: Bearer $duty_token"
+unset password token duty_token
+```
+
+При выходе сервер возвращает `204` без тела. Остальные сеансы пользователя остаются действующими. Неверные данные входа, отсутствующий, отозванный или просроченный токен дают `401`.
+
+## Примеры ошибок
+
+Если в `POST /tickets` передать только `{"location":"Комната 205"}` с действующим токеном жильца, сервер вернёт `400` и укажет пропущенное поле.
+
+```json
+{
+  "detail": "Проверьте данные запроса",
+  "errors": [{"field": "body.description", "message": "Поле обязательно"}]
+}
+```
+
+| Код | Ситуация | Ответ |
+|---|---|---|
+| `401` | Запрос списка после выхода | `{"detail":"Требуется действующий токен доступа"}` |
+| `403` | Жилец меняет статус своей заявки | `{"detail":"Менять статус заявки может дежурный"}` |
+| `404` | Жилец читает удалённую или чужую заявку | `{"detail":"Заявка не найдена"}` |
+| `409` | Автор удаляет закрытую заявку | `{"detail":"Удалить можно только открытую заявку"}` |
 
 ## API
 
@@ -274,7 +332,7 @@ curl -i -X PUT "http://127.0.0.1:8000/tickets/$ticket_id" \
 |---|---|---|
 | `GET /` | `{"message": "Hello World"}` | Проверка, что приложение отвечает |
 | `GET /health` | `200` и `{"status":"healthy","database":"ok"}` при доступной БД, `503` при недоступной БД | Проверка подключения к PostgreSQL запросом `SELECT 1` |
-| `GET /version` | `{"version": "0.2.0", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
+| `GET /version` | `{"version": "0.3.0", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
 | `GET /docs`, `GET /redoc`, `GET /openapi.json` | Документация и схема API в `dev`, HTTP `404` в `prod` | Автоматическая документация FastAPI |
 | `POST /auth/register` | `201`, номер пользователя, email и роль | Зарегистрировать жильца |
 | `POST /auth/login` | `200`, `access_token`, `token_type` и `expires_in: 3600` | Войти по email и паролю |
