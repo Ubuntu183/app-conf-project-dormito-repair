@@ -294,20 +294,28 @@ def test_duty_cannot_edit_or_delete_ticket(
     assert api_client.get(path, headers=resident).json() == ticket
 
 
+def advance_ticket(
+    client: TestClient, path: str, duty: dict[str, str], target: TicketStatus
+) -> None:
+    for status in (TicketStatus.IN_PROGRESS, TicketStatus.CLOSED):
+        response = client.put(path, headers=duty, json={"status": status})
+        assert response.status_code == 200
+        if status == target:
+            return
+    pytest.fail(f"Недопустимый целевой статус {target}")
+
+
 @pytest.mark.parametrize("status", [TicketStatus.IN_PROGRESS, TicketStatus.CLOSED])
 def test_resident_cannot_change_ticket_after_work_starts(
     api_client: TestClient,
-    database: Session,
     resident: dict[str, str],
+    duty: dict[str, str],
     status: TicketStatus,
 ) -> None:
     ticket = submit(api_client, resident)
-    record = database.get(Ticket, ticket["id"])
-    assert record is not None
-    record.status = status
-    database.commit()
+    path = f"/tickets/{ticket['id']}"
+    advance_ticket(api_client, path, duty, status)
 
-    path = f"/tickets/{record.id}"
     update = {**DETAILS, "description": "Не работает свет"}
     assert api_client.put(path, headers=resident, json=update).status_code == 409
     assert api_client.delete(path, headers=resident).status_code == 409
@@ -329,4 +337,73 @@ def test_invalid_edit_leaves_ticket_unchanged(
     ticket = submit(api_client, resident)
     path = f"/tickets/{ticket['id']}"
     assert api_client.put(path, headers=resident, json=changes).status_code == 400
+    assert api_client.get(path, headers=resident).json() == ticket
+
+
+def test_duty_processes_queue_and_resident_tracks_status(
+    api_client: TestClient,
+    resident: dict[str, str],
+    other_resident: dict[str, str],
+    duty: dict[str, str],
+) -> None:
+    ticket = submit(api_client, resident)
+    another = submit(api_client, other_resident, description="Не закрывается окно")
+    path = f"/tickets/{ticket['id']}"
+    assert api_client.get("/tickets", headers=duty).json()["items"] == [ticket, another]
+
+    forbidden = api_client.put(path, json={"status": "in_progress"}, headers=resident)
+    assert forbidden.status_code == 403
+    skipped = api_client.put(path, json={"status": "closed"}, headers=duty)
+    assert skipped.status_code == 409
+    assert api_client.get(path, headers=resident).json() == ticket
+
+    for status in ("open", "in_progress", "closed"):
+        expected = {**ticket, "status": status}
+        for _ in range(2):
+            response = api_client.put(path, json={"status": status}, headers=duty)
+            assert response.status_code == 200
+            assert response.json() == expected
+        assert api_client.get(path, headers=resident).json() == expected
+        assert api_client.get(path, headers=other_resident).status_code == 404
+
+    queue = api_client.get("/tickets?status=open", headers=duty).json()
+    assert queue["items"] == [another]
+    assert queue["total"] == 1
+    closed = api_client.get("/tickets?status=closed", headers=other_resident).json()
+    assert closed["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("current", "requested"),
+    [
+        (TicketStatus.IN_PROGRESS, TicketStatus.OPEN),
+        (TicketStatus.CLOSED, TicketStatus.IN_PROGRESS),
+        (TicketStatus.CLOSED, TicketStatus.OPEN),
+    ],
+)
+def test_duty_cannot_reverse_status(
+    api_client: TestClient,
+    resident: dict[str, str],
+    duty: dict[str, str],
+    current: TicketStatus,
+    requested: TicketStatus,
+) -> None:
+    ticket = submit(api_client, resident)
+    path = f"/tickets/{ticket['id']}"
+    advance_ticket(api_client, path, duty, current)
+
+    denied = api_client.put(path, headers=duty, json={"status": requested})
+    assert denied.status_code == 409
+    assert api_client.get(path, headers=resident).json()["status"] == current
+
+
+def test_duty_must_send_only_a_valid_status(
+    api_client: TestClient, resident: dict[str, str], duty: dict[str, str]
+) -> None:
+    ticket = submit(api_client, resident)
+    path = f"/tickets/{ticket['id']}"
+    for data in ({"status": "unknown"}, {**DETAILS, "status": "in_progress"}):
+        response = api_client.put(path, headers=duty, json=data)
+        assert response.status_code == 400
+        assert response.json()["errors"]
     assert api_client.get(path, headers=resident).json() == ticket
