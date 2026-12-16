@@ -15,7 +15,7 @@ FROM python:${PYTHON_VERSION}-slim
 RUN useradd --system --user-group --no-create-home appuser
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
-COPY main.py settings.py pyproject.toml alembic.ini ./
+COPY main.py settings.py app_logging.py pyproject.toml alembic.ini ./
 COPY dormito ./dormito
 COPY migrations ./migrations
 
@@ -28,4 +28,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
@@ -45,7 +45,7 @@ def unauthorized(detail: str) -> HTTPException:
 
 
 def require_session(
-    credentials: BearerCredentials, db: Database
+    credentials: BearerCredentials, db: Database, request: Request
 ) -> AuthenticatedSession:
     if credentials is None or len(credentials.credentials) != TOKEN_LENGTH:
         raise unauthorized("Требуется действующий токен доступа")
@@ -65,6 +65,7 @@ def require_session(
     if account is None:
         raise unauthorized("Требуется действующий токен доступа")
     user_id, role = account
+    request.state.user_id = user_id
     return AuthenticatedSession(token_digest=digest, user_id=user_id, role=role)
 
 
@@ -77,11 +78,12 @@ CurrentSession = Annotated[AuthenticatedSession, Depends(require_session)]
     summary="Зарегистрировать жильца",
     responses={409: {"description": "Пользователь с таким email уже зарегистрирован"}},
 )
-def register(credentials: Credentials, db: Database) -> Account:
+def register(credentials: Credentials, db: Database, request: Request) -> Account:
     user = add_account(db, credentials, Role.RESIDENT)
     if user is None:
         raise HTTPException(409, "Пользователь с таким email уже зарегистрирован")
     db.commit()
+    request.state.user_id = user.id
     return Account.model_validate(user)
 
 
@@ -90,7 +92,9 @@ def register(credentials: Credentials, db: Database) -> Account:
     summary="Войти по email и паролю",
     responses={401: {"description": "Неверный email или пароль"}},
 )
-def login(credentials: Credentials, db: Database, response: Response) -> SessionToken:
+def login(
+    credentials: Credentials, db: Database, request: Request, response: Response
+) -> SessionToken:
     user = db.scalar(select(User).where(User.email == credentials.email))
     password = credentials.password.get_secret_value()
     stored_hash = user.password_hash if user is not None else None
@@ -112,6 +116,7 @@ def login(credentials: Credentials, db: Database, response: Response) -> Session
         )
     )
     db.commit()
+    request.state.user_id = user.id
     response.headers["Cache-Control"] = "no-store"
     return SessionToken(access_token=token)
 

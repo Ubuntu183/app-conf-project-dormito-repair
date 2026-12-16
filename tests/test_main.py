@@ -103,8 +103,15 @@ def test_api_documentation(
             "0",
             "DB_CONNECT_TIMEOUT: Input should be greater than or equal to 1",
         ),
+        ("LOG_LEVEL", "TRACE", "LOG_LEVEL: Input should be"),
     ],
-    ids=["missing-dsn", "invalid-mode", "invalid-dsn", "invalid-timeout"],
+    ids=[
+        "missing-dsn",
+        "invalid-mode",
+        "invalid-dsn",
+        "invalid-timeout",
+        "invalid-log-level",
+    ],
 )
 def test_import_rejects_invalid_settings(
     tmp_path: Path, variable: str, value: str | None, expected: str
@@ -112,7 +119,8 @@ def test_import_rejects_invalid_settings(
     env = {
         key: value
         for key, value in os.environ.items()
-        if key.upper() not in {"APP_ENV", "DATABASE_URL", "DB_CONNECT_TIMEOUT"}
+        if key.upper()
+        not in {"APP_ENV", "DATABASE_URL", "DB_CONNECT_TIMEOUT", "LOG_LEVEL"}
     }
     env.update(
         PYTHONPATH=str(PROJECT_ROOT),

@@ -1,4 +1,3 @@
-import logging
 import tomllib
 from pathlib import Path
 
@@ -6,6 +5,7 @@ import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from app_logging import RequestLoggingMiddleware, log
 from dormito.auth import router as auth_router
 from dormito.errors import install_error_handlers
 from dormito.tickets import router as tickets_router
@@ -22,16 +22,23 @@ app = FastAPI(
     redoc_url="/redoc" if settings.app_env == "dev" else None,
     openapi_url="/openapi.json" if settings.app_env == "dev" else None,
 )
+app.add_middleware(RequestLoggingMiddleware)
 install_error_handlers(app)
 app.include_router(auth_router)
 app.include_router(tickets_router)
 
 TEAM_NAME = "dormito-repair"
 SERVICE_TAG = "Служебные"
-logger = logging.getLogger("uvicorn.error")
 
 
-@app.get("/", tags=[SERVICE_TAG], summary="Проверка ответа приложения")
+@app.get(
+    "/",
+    tags=[SERVICE_TAG],
+    summary="Проверка ответа приложения",
+    responses={
+        200: {"content": {"application/json": {"example": {"message": "Hello World"}}}}
+    },
+)
 async def root():
     """Проверяет, что приложение отвечает на запросы."""
     return {"message": "Hello World"}
@@ -41,7 +48,21 @@ async def root():
     "/health",
     tags=[SERVICE_TAG],
     summary="Состояние приложения",
-    responses={503: {"description": "База данных недоступна"}},
+    responses={
+        200: {
+            "content": {
+                "application/json": {"example": {"status": "healthy", "database": "ok"}}
+            }
+        },
+        503: {
+            "description": "База данных недоступна",
+            "content": {
+                "application/json": {
+                    "example": {"status": "unhealthy", "database": "unavailable"}
+                }
+            },
+        },
+    },
 )
 def health_check():
     """Проверяет подключение к PostgreSQL и выполнение SELECT 1."""
@@ -52,10 +73,11 @@ def health_check():
         ) as connection:
             connection.execute("SELECT 1")
     except psycopg.Error as error:
-        logger.warning(
-            "Проверка PostgreSQL завершилась ошибкой %s (SQLSTATE: %s)",
-            type(error).__name__,
-            error.sqlstate or "—",
+        log.warning(
+            "database unavailable",
+            path="/health",
+            error_type=type(error).__name__,
+            sqlstate=error.sqlstate,
         )
         return JSONResponse(
             status_code=503,
@@ -65,7 +87,20 @@ def health_check():
     return {"status": "healthy", "database": "ok"}
 
 
-@app.get("/version", tags=[SERVICE_TAG], summary="Версия приложения")
+@app.get(
+    "/version",
+    tags=[SERVICE_TAG],
+    summary="Версия приложения",
+    responses={
+        200: {
+            "content": {
+                "application/json": {
+                    "example": {"version": APP_VERSION, "team": TEAM_NAME}
+                }
+            }
+        }
+    },
+)
 async def version():
     """Версия приложения и имя команды."""
     return {"version": app.version, "team": TEAM_NAME}
