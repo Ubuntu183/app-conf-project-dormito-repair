@@ -107,6 +107,27 @@ pre-commit run --all-files
 docker run --rm -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$(pwd):/repo:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --log-opts="--all --diff-merges=first-parent" --redact=100 --no-banner
 ```
 
+## Проверка собранного образа
+
+В CI задание `build` загружает `image.tar` и запускает Compose с `--no-build`. Приложение и мигратор используют один образ. После успешной проверки в `main` этот же архив передаётся в `publish`.
+
+Для локальной проверки нужны Docker Compose, Bash и Python 3.11 или новее. Запускайте сценарий на отдельной пустой базе. Он создаёт двух жильцов и дежурного с фиксированными адресами. Пример использует порт 18000 и удаляет временный том при выходе.
+
+```bash
+(
+  set -e
+  project="dormito-check-$(python -c 'import uuid; print(uuid.uuid4().hex)')"
+  POSTGRES_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(16))')"
+  export POSTGRES_PASSWORD APP_ENV=dev APP_PORT=18000
+  trap 'docker compose -p "$project" down --volumes' EXIT
+  docker compose -p "$project" build app
+  docker compose -p "$project" up --no-build -d --wait --wait-timeout 180
+  python tests/smoke_mvp.py http://127.0.0.1:18000 "$project"
+)
+```
+
+Проверяются обе роли, доступ к заявкам, исправление, смена статуса, удаление и выход. Сценарий одновременно запрашивает список 50 раз и карточку 50 раз. Ожидаются `100/100 HTTP 200` и сообщение `MVP smoke` об успешном завершении. Значение p95 в миллисекундах сравнивают с целью ТЗ (не более 500 мс) отдельно от результата CI.
+
 ## Предметная область
 
 - **Основная сущность** — заявка на ремонт. В заявке указаны автор, место поломки, описание и статус.
