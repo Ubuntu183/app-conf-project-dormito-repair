@@ -126,10 +126,9 @@ function endSession(message) {
 function getCredentials() {
   const email = element("email").value.trim();
   const password = element("password").value;
-  if (!email || element("email").validity.typeMismatch) {
-    throw new DisplayError("Укажите корректную электронную почту.");
-  }
-  if (password.length < 12 || password.length > 128) {
+  if (!email) throw new DisplayError("Укажите электронную почту.");
+  const passwordLength = [...password].length;
+  if (passwordLength < 12 || passwordLength > 128) {
     throw new DisplayError("Введите пароль длиной от 12 до 128 символов.");
   }
   return { email, password };

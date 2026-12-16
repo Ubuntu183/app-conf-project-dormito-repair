@@ -28,10 +28,10 @@
       <form id="auth-form" novalidate>
         <fieldset class="form-fields" data-lock>
           <label for="email">Электронная почта</label>
-          <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
+          <input id="email" name="email" type="email" autocomplete="username" required>
           <label for="password">Пароль</label>
           <input id="password" name="password" type="password" autocomplete="current-password"
-                 minlength="12" maxlength="128" aria-describedby="password-hint" required>
+                 aria-describedby="password-hint" required>
           <p class="hint" id="password-hint" hidden>От 12 до 128 символов.</p>
           <button type="submit" id="auth-submit">Войти</button>
           <button type="button" class="secondary" id="auth-switch">Зарегистрироваться как жилец</button>
@@ -47,9 +47,9 @@
           <p class="error" id="new-ticket-error" role="alert"></p>
           <form class="form-fields" id="new-ticket-form" novalidate>
             <label for="location">Место поломки</label>
-            <input id="location" name="location" maxlength="200" placeholder="Например, комната 205" required>
+            <input id="location" name="location" placeholder="Например, комната 205" required>
             <label for="description">Описание поломки</label>
-            <textarea id="description" name="description" maxlength="2000" rows="5" required></textarea>
+            <textarea id="description" name="description" rows="5" required></textarea>
             <button type="submit">Отправить заявку</button>
           </form>
         </section>
@@ -109,9 +109,9 @@
 
       <form class="form-fields" id="edit-form" novalidate hidden>
         <label for="edit-location">Место поломки</label>
-        <input id="edit-location" name="location" maxlength="200" required>
+        <input id="edit-location" name="location" required>
         <label for="edit-description">Описание поломки</label>
-        <textarea id="edit-description" name="description" maxlength="2000" rows="5" required></textarea>
+        <textarea id="edit-description" name="description" rows="5" required></textarea>
         <div class="actions">
           <button type="submit">Сохранить изменения</button>
           <button type="button" class="secondary" id="cancel-edit">Отмена</button>
