@@ -1,3 +1,5 @@
+import { nextDutyTransition, ticketPagePath } from "./duty.js";
+
 const element = (id) => document.getElementById(id);
 const authForm = element("auth-form");
 const newTicketForm = element("new-ticket-form");
@@ -7,6 +9,8 @@ const authError = element("auth-error");
 const listError = element("ticket-list-error");
 const ticketError = element("ticket-error");
 const lockedControls = document.querySelectorAll("[data-lock]");
+const statusFilter = element("status-filter");
+const advanceStatus = element("advance-status");
 
 const statusNames = {
   open: "Открыта",
@@ -24,6 +28,7 @@ class DisplayError extends Error {}
 
 // После перезагрузки страницы для работы с заявками нужно войти заново.
 let accessToken = "";
+let role = "";
 let registering = false;
 let busy = false;
 let page = 1;
@@ -101,17 +106,38 @@ function setAuthMode(showRegistration) {
   authError.textContent = "";
 }
 
-function endSession(message) {
-  accessToken = "";
+function clearTicketList() {
   page = 1;
-  currentTicket = null;
-  dialog.close();
-  element("workspace").hidden = true;
-  element("logout").hidden = true;
   element("ticket-list").replaceChildren();
   element("ticket-list-empty").hidden = true;
   element("pagination").hidden = true;
   element("ticket-list-notice").textContent = "";
+}
+
+function showWorkspace(accountRole) {
+  role = accountRole;
+  const isDuty = role === "duty";
+  element("workspace-title").textContent = isDuty ? "Кабинет дежурного" : "Кабинет жильца";
+  element("ticket-list-title").textContent = isDuty ? "Очередь заявок" : "Мои заявки";
+  element("workspace-grid").classList.toggle("duty-workspace", isDuty);
+  element("new-ticket-panel").hidden = isDuty;
+  element("ticket-filter").hidden = !isDuty;
+  authForm.reset();
+  element("auth-panel").hidden = true;
+  element("workspace").hidden = false;
+  element("logout").hidden = false;
+  element("workspace-title").focus();
+}
+
+function endSession(message) {
+  accessToken = "";
+  role = "";
+  statusFilter.value = "";
+  currentTicket = null;
+  dialog.close();
+  element("workspace").hidden = true;
+  element("logout").hidden = true;
+  clearTicketList();
   listError.textContent = "";
   element("new-ticket-error").textContent = "";
   newTicketForm.reset();
@@ -157,15 +183,16 @@ function ticketRow(ticket) {
 async function refreshTickets(requestedPage = page) {
   listError.textContent = "";
   element("ticket-list").setAttribute("aria-busy", "true");
+  const status = role === "duty" ? statusFilter.value : "";
   try {
-    let result = await request(`tickets?page=${requestedPage}`);
+    let result = await request(ticketPagePath(requestedPage, status));
     const lastPage = Math.max(1, Math.ceil(result.total / result.page_size));
     // После удаления единственной заявки на последней странице возвращаемся назад.
-    if (requestedPage > lastPage) result = await request(`tickets?page=${lastPage}`);
+    if (requestedPage > lastPage) result = await request(ticketPagePath(lastPage, status));
     page = result.page;
     element("ticket-list").replaceChildren(...result.items.map(ticketRow));
     const empty = element("ticket-list-empty");
-    empty.textContent = "У вас пока нет заявок.";
+    empty.textContent = role === "duty" ? "В этой очереди нет заявок." : "У вас пока нет заявок.";
     empty.hidden = result.items.length > 0;
     const pageCount = Math.max(1, Math.ceil(result.total / result.page_size));
     element("pagination").hidden = pageCount === 1;
@@ -186,7 +213,10 @@ function renderTicket(ticket) {
   element("ticket-location").textContent = ticket.location ?? "Место не указано";
   element("ticket-description").textContent = ticket.description;
   element("ticket-details").hidden = false;
-  element("resident-actions").hidden = ticket.status !== "open";
+  element("resident-actions").hidden = role !== "resident" || ticket.status !== "open";
+  const transition = nextDutyTransition(ticket.status);
+  advanceStatus.hidden = role !== "duty" || !transition;
+  advanceStatus.textContent = transition?.label ?? "";
   element("delete-confirmation").hidden = true;
   editForm.hidden = true;
   ticketError.textContent = "";
@@ -221,16 +251,14 @@ authForm.addEventListener("submit", (event) => {
     accessToken = token;
     try {
       const account = await request("auth/me");
-      if (account.role !== "resident") throw new DisplayError("Для этой учётной записи кабинет недоступен.");
+      if (account.role !== "resident" && account.role !== "duty") {
+        throw new DisplayError("Для этой учётной записи кабинет недоступен.");
+      }
+      showWorkspace(account.role);
     } catch (error) {
       accessToken = "";
       throw error;
     }
-    authForm.reset();
-    element("auth-panel").hidden = true;
-    element("workspace").hidden = false;
-    element("logout").hidden = false;
-    element("workspace-title").focus();
     await refreshTickets(1);
   });
 });
@@ -242,6 +270,19 @@ element("logout").addEventListener("click", () => run(listError, async () => {
 element("refresh").addEventListener("click", () => run(listError, () => refreshTickets()));
 element("previous-page").addEventListener("click", () => run(listError, () => refreshTickets(page - 1)));
 element("next-page").addEventListener("click", () => run(listError, () => refreshTickets(page + 1)));
+statusFilter.addEventListener("change", () => run(listError, async () => {
+  clearTicketList();
+  await refreshTickets();
+}));
+
+advanceStatus.addEventListener("click", () => run(ticketError, async () => {
+  const { status } = nextDutyTransition(currentTicket.status);
+  const ticket = await request(`tickets/${currentTicket.id}`, { method: "PUT", body: { status } });
+  renderTicket(ticket);
+  element("ticket-title").focus();
+  element("ticket-list-notice").textContent = `Статус заявки №${ticket.id} изменён.`;
+  await refreshTickets();
+}));
 
 newTicketForm.addEventListener("submit", (event) => {
   event.preventDefault();
