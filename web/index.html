@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DormitoRepair · Заявки на ремонт</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-content">
+      <div>
+        <p class="brand">DormitoRepair</p>
+        <p class="site-description">Ремонт в общежитии</p>
+      </div>
+      <button type="button" class="secondary" id="logout" data-lock hidden>Выйти</button>
+    </div>
+  </header>
+
+  <main class="shell main-content">
+    <noscript>Чтобы работать с заявками, включите JavaScript в браузере.</noscript>
+
+    <section class="panel auth-panel" id="auth-panel" aria-labelledby="auth-title">
+      <h1 id="auth-title" tabindex="-1">Вход</h1>
+      <p class="notice" id="auth-notice" role="status"></p>
+      <p class="error" id="auth-error" role="alert"></p>
+      <form id="auth-form" novalidate>
+        <fieldset class="form-fields" data-lock>
+          <label for="email">Электронная почта</label>
+          <input id="email" name="email" type="email" autocomplete="username" required>
+          <label for="password">Пароль</label>
+          <input id="password" name="password" type="password" autocomplete="current-password"
+                 aria-describedby="password-hint" required>
+          <p class="hint" id="password-hint" hidden>От 12 до 128 символов.</p>
+          <button type="submit" id="auth-submit">Войти</button>
+          <button type="button" class="secondary" id="auth-switch">Зарегистрироваться как жилец</button>
+        </fieldset>
+      </form>
+    </section>
+
+    <section id="workspace" aria-labelledby="workspace-title" hidden>
+      <h1 id="workspace-title" tabindex="-1">Кабинет жильца</h1>
+      <fieldset class="workspace-grid" data-lock>
+        <section class="panel" id="new-ticket-panel" aria-labelledby="new-ticket-title">
+          <h2 id="new-ticket-title">Новая заявка</h2>
+          <p class="error" id="new-ticket-error" role="alert"></p>
+          <form class="form-fields" id="new-ticket-form" novalidate>
+            <label for="location">Место поломки</label>
+            <input id="location" name="location" placeholder="Например, комната 205" required>
+            <label for="description">Описание поломки</label>
+            <textarea id="description" name="description" rows="5" required></textarea>
+            <button type="submit">Отправить заявку</button>
+          </form>
+        </section>
+
+        <section class="panel ticket-panel" aria-labelledby="ticket-list-title">
+          <div class="section-heading">
+            <h2 id="ticket-list-title">Мои заявки</h2>
+            <button type="button" class="secondary" id="refresh">Обновить</button>
+          </div>
+          <p class="notice" id="ticket-list-notice" role="status"></p>
+          <p class="error" id="ticket-list-error" role="alert"></p>
+          <p class="empty" id="ticket-list-empty" role="status" hidden></p>
+          <ul class="ticket-list" id="ticket-list"></ul>
+          <nav class="pagination" id="pagination" aria-label="Страницы заявок" hidden>
+            <button type="button" class="secondary" id="previous-page">Назад</button>
+            <span id="page-number" role="status"></span>
+            <button type="button" class="secondary" id="next-page">Вперёд</button>
+          </nav>
+        </section>
+      </fieldset>
+    </section>
+  </main>
+
+  <template id="ticket-row">
+    <li>
+      <button type="button" class="ticket-row">
+        <span class="ticket-summary">
+          <span class="ticket-number"></span>
+          <strong class="ticket-location"></strong>
+          <span class="ticket-preview"></span>
+        </span>
+        <span class="status"></span>
+      </button>
+    </li>
+  </template>
+
+  <dialog id="ticket-dialog" aria-labelledby="ticket-title">
+    <div class="section-heading dialog-heading">
+      <h2 id="ticket-title" tabindex="-1">Заявка</h2>
+      <button type="button" class="secondary" id="close-ticket" data-lock>Закрыть карточку</button>
+    </div>
+    <p class="error" id="ticket-error" role="alert"></p>
+    <fieldset data-lock>
+      <div id="ticket-details">
+        <p class="status" id="ticket-status"></p>
+        <dl class="details-list">
+          <dt>Место поломки</dt>
+          <dd id="ticket-location"></dd>
+          <dt>Описание поломки</dt>
+          <dd class="ticket-description" id="ticket-description"></dd>
+        </dl>
+        <div class="actions" id="resident-actions" hidden>
+          <button type="button" class="secondary" id="start-edit">Изменить</button>
+          <button type="button" class="danger-outline" id="start-delete">Удалить</button>
+        </div>
+      </div>
+
+      <form class="form-fields" id="edit-form" novalidate hidden>
+        <label for="edit-location">Место поломки</label>
+        <input id="edit-location" name="location" required>
+        <label for="edit-description">Описание поломки</label>
+        <textarea id="edit-description" name="description" rows="5" required></textarea>
+        <div class="actions">
+          <button type="submit">Сохранить изменения</button>
+          <button type="button" class="secondary" id="cancel-edit">Отмена</button>
+        </div>
+      </form>
+
+      <section class="delete-confirmation" id="delete-confirmation" aria-labelledby="delete-title" hidden>
+        <h3 id="delete-title">Удалить эту заявку?</h3>
+        <p>После удаления восстановить заявку нельзя.</p>
+        <div class="actions">
+          <button type="button" class="secondary" id="cancel-delete">Отмена</button>
+          <button type="button" class="danger" id="confirm-delete">Удалить заявку</button>
+        </div>
+      </section>
+    </fieldset>
+  </dialog>
+</body>
+</html>
