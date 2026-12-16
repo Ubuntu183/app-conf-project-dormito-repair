@@ -41,7 +41,7 @@
 
     <section id="workspace" aria-labelledby="workspace-title" hidden>
       <h1 id="workspace-title" tabindex="-1">Кабинет жильца</h1>
-      <fieldset class="workspace-grid" data-lock>
+      <fieldset class="workspace-grid" id="workspace-grid" data-lock>
         <section class="panel" id="new-ticket-panel" aria-labelledby="new-ticket-title">
           <h2 id="new-ticket-title">Новая заявка</h2>
           <p class="error" id="new-ticket-error" role="alert"></p>
@@ -58,6 +58,15 @@
           <div class="section-heading">
             <h2 id="ticket-list-title">Мои заявки</h2>
             <button type="button" class="secondary" id="refresh">Обновить</button>
+          </div>
+          <div class="ticket-filter" id="ticket-filter" hidden>
+            <label for="status-filter">Статус</label>
+            <select id="status-filter">
+              <option value="">Все статусы</option>
+              <option value="open">Открыта</option>
+              <option value="in_progress">В работе</option>
+              <option value="closed">Закрыта</option>
+            </select>
           </div>
           <p class="notice" id="ticket-list-notice" role="status"></p>
           <p class="error" id="ticket-list-error" role="alert"></p>
@@ -105,6 +114,7 @@
           <button type="button" class="secondary" id="start-edit">Изменить</button>
           <button type="button" class="danger-outline" id="start-delete">Удалить</button>
         </div>
+        <button type="button" id="advance-status" hidden>Взять в работу</button>
       </div>
 
       <form class="form-fields" id="edit-form" novalidate hidden>
