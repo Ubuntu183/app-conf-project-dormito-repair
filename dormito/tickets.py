@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Query, status
+from fastapi import APIRouter, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Select, func, select
 
@@ -58,8 +58,13 @@ def visible_tickets(user: AuthenticatedSession) -> Select[Ticket]:
     return statement
 
 
-def find_ticket(db: Database, user: AuthenticatedSession, ticket_id: int) -> Ticket:
+def find_ticket(
+    db: Database, user: AuthenticatedSession, ticket_id: int, *, lock: bool = False
+) -> Ticket:
     statement = visible_tickets(user).where(Ticket.id == ticket_id)
+    if lock:
+        # Проверяем текущий статус под блокировкой, чтобы два запроса не перезаписали его.
+        statement = statement.with_for_update()
     ticket = db.scalar(statement)
     if ticket is None:
         raise HTTPException(404, "Заявка не найдена")
@@ -129,3 +134,50 @@ def list_tickets(
 def get_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> TicketView:
     with db.begin():
         return TicketView.model_validate(find_ticket(db, user, ticket_id))
+
+
+@router.put(
+    "/{ticket_id}",
+    summary="Исправить свою открытую заявку",
+    responses={
+        403: {"description": "Место и описание заявки меняет её автор"},
+        404: {"description": "Заявка не найдена"},
+        409: {"description": "Заявка уже принята в работу или закрыта"},
+    },
+)
+def update_ticket(
+    ticket_id: TicketId,
+    data: TicketDetails,
+    user: CurrentSession,
+    db: Database,
+) -> TicketView:
+    if user.role != Role.RESIDENT:
+        raise HTTPException(403, "Место и описание заявки меняет её автор")
+    ticket = find_ticket(db, user, ticket_id, lock=True)
+    if ticket.status != TicketStatus.OPEN:
+        raise HTTPException(409, "Редактировать можно только открытую заявку")
+    ticket.location = data.location
+    ticket.description = data.description
+    db.commit()
+    return TicketView.model_validate(ticket)
+
+
+@router.delete(
+    "/{ticket_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить свою открытую заявку",
+    responses={
+        403: {"description": "Удалять заявки может их автор"},
+        404: {"description": "Заявка не найдена"},
+        409: {"description": "Заявка уже принята в работу или закрыта"},
+    },
+)
+def delete_ticket(ticket_id: TicketId, user: CurrentSession, db: Database) -> Response:
+    if user.role != Role.RESIDENT:
+        raise HTTPException(403, "Удалять заявки может их автор")
+    ticket = find_ticket(db, user, ticket_id, lock=True)
+    if ticket.status != TicketStatus.OPEN:
+        raise HTTPException(409, "Удалить можно только открытую заявку")
+    db.delete(ticket)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
