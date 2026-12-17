@@ -26,7 +26,7 @@ DormitoRepair — приложение для заявок на ремонт в 
 
 ## Запуск через Docker Compose
 
-Нужны запущенный Docker с Compose v2 или новее (`docker compose version`) и свободный порт `8000`. Скачайте репозиторий и перейдите в папку проекта.
+Нужны Git, запущенный Docker с Compose v2 или новее (`docker compose version`) и свободный порт для приложения. По умолчанию используется `8000`.
 
 ```bash
 git clone https://github.com/Ubuntu183/app-conf-project-dormito-repair.git
@@ -47,7 +47,7 @@ cd app-conf-project-dormito-repair
    cp .env.example .env
    ```
 
-   Откройте `.env` и замените `changeme` своим паролем из латинских букв и цифр. При занятом порту `8000` задайте `APP_PORT=8001` и используйте этот порт в адресах ниже. Compose формирует `DATABASE_URL` для приложения из пароля и внутреннего адреса базы. Одноимённые переменные из текущей оболочки имеют приоритет над `.env`.
+   Откройте `.env` и замените `changeme` своим паролем из латинских букв и цифр. Оставьте `APP_ENV=dev`. При занятом порту `8000` задайте `APP_PORT=8001` или выберите другой свободный порт. Используйте его во всех локальных адресах ниже. Compose формирует `DATABASE_URL` из пароля и внутреннего адреса базы. Одноимённые переменные текущей оболочки имеют приоритет над `.env`.
 
 2. Соберите и запустите приложение и PostgreSQL одной командой.
 
@@ -55,9 +55,11 @@ cd app-conf-project-dormito-repair
    docker compose up --build
    ```
 
-   Compose ждёт готовности PostgreSQL, запускает сервис `migrate` и затем поднимает приложение. При следующем запуске Alembic применяет только новые миграции. Журнал миграций доступен через `docker compose logs migrate`.
+   При первом запуске Docker скачивает базовые образы и собирает приложение. Compose ждёт готовности PostgreSQL и завершения `migrate` с кодом `0`. Затем Uvicorn выводит `Application startup complete.`. Оставьте этот терминал открытым.
 
-3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале можно выполнить `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. В режиме `dev` откройте [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) или [схему OpenAPI](http://localhost:8000/openapi.json). Маршрут [GET /version](http://localhost:8000/version) должен вернуть `{"version":"0.3.1","team":"dormito-repair"}`.
+3. После запуска Uvicorn откройте [http://localhost:8000/health](http://localhost:8000/health). Во втором терминале выполните `curl.exe -i http://localhost:8000/health` (Windows) или `curl -i http://localhost:8000/health` (macOS и Linux). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. По адресу [http://localhost:8000/ui/](http://localhost:8000/ui/) доступна страница входа. [GET /version](http://localhost:8000/version) возвращает `{"version":"0.3.1","team":"dormito-repair"}`.
+
+Если `/health` вернул `503`, проверьте `docker compose ps -a` и `docker compose logs db migrate app`. Дождитесь готовности базы и повторите запрос. Если миграция завершилась с ошибкой, проверьте пароль в `.env`. Пароль существующего тома PostgreSQL должен совпадать с паролем при его создании.
 
 Для проверки режима `prod` задайте `APP_ENV=prod` в локальном `.env` и повторите `docker compose up -d`. Маршруты `/docs`, `/redoc` и `/openapi.json` вернут HTTP `404`. Для возврата в `dev` восстановите `APP_ENV=dev` и повторите команду. В обоих режимах `/health` проверяет PostgreSQL.
 
@@ -80,7 +82,18 @@ docker compose up --build -d
 
 Серверный стек в `deploy/compose.yaml` запускает готовый образ GHCR после публикации из `main`. Подготовьте `deploy/.env` и доверенный TLS-сертификат по [инструкции развёртывания](deploy/README.md) и выполните `sh deploy.sh sha-<полный SHA main>` из папки `deploy`. Там же приведены команды проверки, обновления и отката. [ADR 006](docs/adr/006-production-environment.md)
 
-В публичное окно проверяйте `https://dormitorepair.duckdns.org:12001/health`. В `prod` маршруты документации закрыты. Файл `openapi.json` доступен в разделе **Artifacts** нужного [прогона CI](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/workflows/ci.yml) как `openapi` в течение 14 дней. Для старых версий используйте локальный Swagger UI или скачайте `/openapi.json` у запуска в `dev`.
+В публичное окно проверяйте [публичный `/health`](https://dormitorepair.duckdns.org:12001/health). Ожидаются HTTP `200` и `{"status":"healthy","database":"ok"}`. Где получить схему версии, описано в разделе [API](#api).
+
+## Архитектурные решения (ADR)
+
+| ADR | Решение | Статус |
+| --- | --- | --- |
+| [001](docs/adr/001-branching-strategy.md) | Trunk-Based Development и Squash в `main` | Принято |
+| [002](docs/adr/002-dependency-manager.md) | Управление зависимостями через uv | Принято |
+| [003](docs/adr/003-configuration.md) | Настройки из окружения и проверка при запуске | Принято |
+| [004](docs/adr/004-ci-pipeline.md) | Обязательные проверки в GitHub Actions | Принято |
+| [005](docs/adr/005-testing-and-build.md) | Тесты с PostgreSQL и проверка собранного образа | Принято |
+| [006](docs/adr/006-production-environment.md) | Развёртывание готового образа по SSH и проверка через Nginx | Принято |
 
 ## Локальная разработка без Docker
 
@@ -202,6 +215,17 @@ ticket=$(printf '%s' "$details" | curl -fsS "$base_url/tickets" \
 printf '%s\n' "$ticket"
 # Номер берём из ответа, поскольку последовательность в базе может начинаться не с единицы.
 ticket_id=$(printf '%s' "$ticket" | python -c 'import json, sys; print(json.load(sys.stdin.buffer)["id"])')
+```
+
+В Windows PowerShell подставьте токен жильца вместо `<токен>` и при необходимости исправьте порт.
+
+```powershell
+$headers = @{ Authorization = 'Bearer <токен>' }
+$details = @{ location = 'Комната 205'; description = 'Не работает розетка' }
+$body = [Text.Encoding]::UTF8.GetBytes(($details | ConvertTo-Json -Compress))
+$ticket = Invoke-RestMethod -Method Post -Uri 'http://localhost:8000/tickets' `
+  -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
+$ticket.id
 ```
 
 Пример ответа с кодом `201`. Поле `id` содержит номер заявки, а `author_id` совпадает с номером жильца из ответа при регистрации.
@@ -350,18 +374,24 @@ unset password token duty_token
 
 ## API
 
+При локальном запуске с `APP_ENV=dev` доступны [Swagger UI](http://localhost:8000/docs), [ReDoc](http://localhost:8000/redoc) и [схема OpenAPI](http://localhost:8000/openapi.json). В `prod` эти три маршрута возвращают `404` по [ADR 006](docs/adr/006-production-environment.md#решение).
+
+Чтобы получить схему опубликованной версии, откройте [CI](https://github.com/Ubuntu183/app-conf-project-dormito-repair/actions/workflows/ci.yml), выберите успешный прогон ветки `main` с нужным SHA и скачайте **Artifacts → openapi**. В архиве находится `openapi.json`. Срок хранения артефакта — 14 дней. После истечения срока запустите нужную версию локально в `dev` и откройте `/openapi.json`.
+
+Для пробы используйте [пример создания заявки](#создание-заявки-на-ремонт). Примеры ответов с ошибками приведены [выше](#примеры-ошибок) и в схеме OpenAPI.
+
 | Метод и путь | Ответ | Назначение |
 |---|---|---|
 | `GET /` | `{"message": "Hello World"}` | Проверка, что приложение отвечает |
 | `GET /health` | `200` и `{"status":"healthy","database":"ok"}` при доступной БД, `503` при недоступной БД | Проверка подключения к PostgreSQL запросом `SELECT 1` |
 | `GET /version` | `{"version": "0.3.1", "team": "dormito-repair"}` | Версия приложения и короткое имя команды |
 | `GET /docs`, `GET /redoc`, `GET /openapi.json` | Документация и схема API в `dev`, HTTP `404` в `prod` | Автоматическая документация FastAPI |
-| `POST /auth/register` | `201`, номер пользователя, email и роль | Зарегистрировать жильца |
-| `POST /auth/login` | `200`, `access_token`, `token_type` и `expires_in: 3600` | Войти по email и паролю |
-| `GET /auth/me` | `200`, `id` и `role` | Определить пользователя и роль по текущему сеансу |
-| `POST /auth/logout` | `204`, пустой ответ | Завершить текущий сеанс |
-| `POST /tickets` | `201`, номер заявки, автор, место, описание и статус `open` | Создать заявку на ремонт от жильца |
-| `GET /tickets` | `200`, поля `items`, `page`, `page_size`, `total` | Получить страницу доступных заявок |
-| `GET /tickets/{ticket_id}` | `200`, заявка с текущим статусом | Открыть карточку заявки |
-| `PUT /tickets/{ticket_id}` | `200`, обновлённая заявка | Жилец исправляет место и описание открытой заявки, дежурный меняет статус |
-| `DELETE /tickets/{ticket_id}` | `204`, пустой ответ | Удалить свою открытую заявку |
+| `POST /auth/register` | `201` с номером пользователя, email и ролью. Ошибки `400`, `409` | Зарегистрировать жильца |
+| `POST /auth/login` | `200` с `access_token`, `token_type` и `expires_in: 3600`. Ошибки `400`, `401` | Войти по email и паролю |
+| `GET /auth/me` | `200` с `id` и `role`. Ошибка `401` | Определить пользователя и роль по текущему сеансу |
+| `POST /auth/logout` | `204` без тела. Ошибка `401` | Завершить текущий сеанс |
+| `POST /tickets` | `201` с номером заявки, автором, местом, описанием и статусом `open`. Ошибки `400`, `401`, `403` | Создать заявку на ремонт от жильца |
+| `GET /tickets` | `200` с полями `items`, `page`, `page_size`, `total`. Ошибки `400`, `401` | Получить страницу доступных заявок |
+| `GET /tickets/{ticket_id}` | `200` с заявкой и её статусом. Ошибки `400`, `401`, `404` | Открыть карточку заявки |
+| `PUT /tickets/{ticket_id}` | `200` с обновлённой заявкой. Ошибки `400`, `401`, `403`, `404`, `409` | Жилец исправляет место и описание открытой заявки, дежурный меняет статус |
+| `DELETE /tickets/{ticket_id}` | `204` без тела. Ошибки `400`, `401`, `403`, `404`, `409` | Удалить свою открытую заявку |

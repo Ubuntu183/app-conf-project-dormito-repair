@@ -31,8 +31,26 @@ class ValidationProblem(BaseModel):
     errors: list[FieldError]
 
 
+def error_example(detail: str) -> dict[str, Any]:
+    return {
+        "description": detail,
+        "content": {"application/json": {"example": {"detail": detail}}},
+    }
+
+
 COMMON_RESPONSES: dict[int | str, dict[str, Any]] = {
-    400: {"description": "Некорректные данные", "model": ValidationProblem},
+    400: {
+        "description": "Некорректные данные",
+        "model": ValidationProblem,
+        "content": {
+            "application/json": {
+                "example": {
+                    "detail": "Проверьте данные запроса",
+                    "errors": [{"field": "body.email", "message": "Поле обязательно"}],
+                },
+            },
+        },
+    },
     "4XX": {"description": "Ошибка запроса"},
     500: {"description": "Внутренняя ошибка сервиса"},
 }
